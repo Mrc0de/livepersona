@@ -189,7 +189,7 @@ class PipelineBrain(Brain):
         self.model = settings.llm_model
         self._client: httpx.AsyncClient | None = None
 
-        self.vad = EnergyVad()
+        self.vad = EnergyVad(settings.mic_threshold, voicing=settings.mic_voicing)
         self._pre: deque[np.ndarray] = deque(maxlen=15)  # 300 ms of audio before speech is detected
         self._utt: list[np.ndarray] = []
         self._in_utt = False
@@ -335,7 +335,7 @@ class PipelineBrain(Brain):
         for i in range(0, chunk.size, VAD_FRAME):
             frame = chunk[i:i + VAD_FRAME]
             self.vad.update(frame)
-            voiced = self.vad.level > self.vad.threshold
+            voiced = self.vad.is_speech
             if not self._in_utt:
                 self._pre.append(frame)
                 if self.vad.active:  # speech onset (a few voiced frames in a row)

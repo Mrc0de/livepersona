@@ -61,6 +61,19 @@ Two places:
 | `LIVEPERSONA_SPEECH_HOLD_MS` | `100` | Buffer her speech this long before playing, so a late model step doesn't chop her voice (grows automatically on dropouts) |
 | `LIVEPERSONA_BARGE_IN_MS` | `300` | How long you must talk over her before her unplayed audio is dropped |
 
+### Microphone (what counts as you talking)
+
+A 20 ms slice of your audio counts as speech only if it is loud enough **and** voiced (it repeats at a voice
+pitch, as vowels do). Breathing close to the mic, blowing, rustling and keyboard noise are loud but not voiced,
+so they're ignored. Whispering is unvoiced too, so it isn't detected. The end-of-call stats (`GET /health`
+and the Conductor log) show `mic_speech_s` and `mic_ignored_noise_s`, to help tune these.
+
+| Variable | Default | |
+|---|---|---|
+| `LIVEPERSONA_MIC_VOICING` | `0.5` | How voiced a sound must be, 0–1. Lower it (0.4) if she misses soft or breathy speech; raise it (0.6) if noise still gets through; `0` = loudness only |
+| `LIVEPERSONA_MIC_THRESHOLD` | `0.012` | Minimum loudness (RMS, 0–1), on top of an automatic threshold that follows your room's noise level |
+| `LIVEPERSONA_MIC_GATE` | `1` | The brain and the face hear silence instead of whatever isn't your speech. `0` = they hear everything |
+
 ## persona.yaml
 
 ```yaml

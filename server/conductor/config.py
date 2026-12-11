@@ -178,6 +178,13 @@ class Settings:
     # Talking over her this long while she keeps going forces the brain to listen (override for a
     # brain that won't stop, e.g. stuck in a loop). Long enough not to fire on "mm-hm".
     force_listen_ms: int = 800
+    # Your microphone: a 20 ms frame counts as speech when louder than mic_threshold (RMS, also adaptive to
+    # the room) AND voiced, i.e. periodic at a voice pitch, by at least mic_voicing (0..1; 0 = loudness only).
+    # Breathing close to the mic is loud but not voiced. mic_gate silences everything else before the brain
+    # and the face hear it.
+    mic_threshold: float = 0.012
+    mic_voicing: float = 0.5
+    mic_gate: bool = True
     # Same short sentence this many times in one reply = repetition loop → force the brain to listen.
     loop_repeats: int = 4
     web_dir: Path | None = None
@@ -230,6 +237,9 @@ class Settings:
             barge_in_ms=_env_int("LIVEPERSONA_BARGE_IN_MS", 300),
             brain_max_kv=_env_int("LIVEPERSONA_BRAIN_MAX_KV", 6000),
             force_listen_ms=_env_int("LIVEPERSONA_FORCE_LISTEN_MS", 800),
+            mic_threshold=_env_float("LIVEPERSONA_MIC_THRESHOLD", 0.012),
+            mic_voicing=_env_float("LIVEPERSONA_MIC_VOICING", 0.5),
+            mic_gate=_env_int("LIVEPERSONA_MIC_GATE", 1) != 0,
             loop_repeats=_env_int("LIVEPERSONA_LOOP_REPEATS", 4),
             web_dir=web_dir if web_dir.is_dir() else None,
             log_level=(_env("LIVEPERSONA_LOG_LEVEL", "INFO") or "INFO").upper(),

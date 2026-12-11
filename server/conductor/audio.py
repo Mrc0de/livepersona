@@ -1,4 +1,4 @@
-"""Audio buffers, format conversion, resampling and a tiny energy VAD."""
+"""Audio buffers, format conversion, resampling and a small voice-activity detector."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ CHUNK_MS = 200  # one face step = 5 frames at 25 fps
 FACE_STEP = IN_RATE * CHUNK_MS // 1000  # 3200 samples @16 kHz
 OUT_STEP = OUT_RATE * CHUNK_MS // 1000  # 4800 samples @24 kHz
 VAD_FRAME = 320  # 20 ms @16 kHz
+VOICING_WINDOW = 960  # 60 ms of audio for the periodicity (voicing) check
 
 
 def i16_to_f32(data: bytes) -> np.ndarray:
@@ -208,13 +209,41 @@ def resample_whole(audio: np.ndarray, in_rate: int, out_rate: int) -> np.ndarray
         return np.interp(x_new, x_old, audio).astype(np.float32)
 
 
-class EnergyVad:
-    """Adaptive energy VAD over 20 ms frames. Good enough for barge-in and latency logging."""
+def periodicity(x: np.ndarray, rate: int = IN_RATE, fmin: float = 60.0, fmax: float = 500.0) -> float:
+    """How strongly `x` repeats at a voice pitch (0..1). Voiced speech (vowels) scores high, typically 0.7-1.0;
+    breathing, hiss, wind and rumble are noise and score low (mostly under 0.45; a speech onset also needs
+    several voiced frames in a row, so the odd noisy frame above the threshold doesn't matter). Measured on 80-1500 Hz, where
+    voice harmonics are strong, so breath rumble and hiss don't count."""
+    x = x.astype(np.float64) - float(np.mean(x))
+    n = x.size
+    lo, hi = int(rate // fmax), min(int(rate // fmin), n // 2)
+    if hi <= lo:
+        return 0.0
+    spec = np.abs(np.fft.rfft(x, 2 * n)) ** 2
+    freqs = np.fft.rfftfreq(2 * n, 1.0 / rate)
+    spec[(freqs < 80.0) | (freqs > 1500.0)] = 0.0
+    ac = np.fft.irfft(spec)[:n]
+    if ac[0] <= 1e-12:
+        return 0.0
+    lags = np.arange(lo, hi)
+    return float(np.clip(ac[lo:hi] / ac[0] * (n / (n - lags)), -1.0, 1.0).max())
 
-    def __init__(self, min_threshold: float = 0.012, onset_frames: int = 3, hangover_frames: int = 20) -> None:
+
+class EnergyVad:
+    """Voice-activity detector over 20 ms frames: a frame is speech when it is loud enough (adaptive threshold)
+    AND voiced (periodic at a voice pitch). The voicing check keeps breathing close to the mic, blowing, rustling
+    and keyboard noise from counting as talking. voicing=0 turns it off (loudness only)."""
+
+    def __init__(self, min_threshold: float = 0.012, onset_frames: int = 3, hangover_frames: int = 20,
+                 voicing: float = 0.5) -> None:
         self.min_threshold = min_threshold
         self.onset_frames = onset_frames
         self.hangover_frames = hangover_frames
+        self.voicing = voicing
+        self._hist = np.zeros(VOICING_WINDOW, np.float32)
+        self.is_speech = False  # the last frame's decision
+        self.speech_frames_total = 0  # for the end-of-call stats
+        self.ignored_frames_total = 0  # loud but not voiced (breathing, rustling, ...)
         self.noise_floor = 0.003
         self.active = False
         self._above = 0
@@ -232,7 +261,13 @@ class EnergyVad:
         level = rms(frame)
         self.level = level
         started = ended = False
-        if level > self.threshold:
+        loud = level > self.threshold
+        if self.voicing > 0:
+            self._hist = np.concatenate([self._hist[frame.size:], frame.astype(np.float32)])
+        self.is_speech = loud and (self.voicing <= 0 or periodicity(self._hist) >= self.voicing)
+        self.speech_frames_total += self.is_speech
+        self.ignored_frames_total += loud and not self.is_speech
+        if self.is_speech:
             self._above += 1
             self._below = 0
             if not self.active and self._above >= self.onset_frames:
@@ -244,8 +279,8 @@ class EnergyVad:
         else:
             self._above = 0
             self._below += 1
-            # Track the noise floor only while quiet.
-            self.noise_floor = 0.995 * self.noise_floor + 0.005 * level
+            if not loud:  # track the noise floor only while quiet (not during loud breathing)
+                self.noise_floor = 0.995 * self.noise_floor + 0.005 * level
             if self.active and self._below >= self.hangover_frames:
                 self.active = False
                 ended = True

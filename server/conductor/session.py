@@ -129,7 +129,7 @@ class Session:
         self.speech = SpeechBuffer()
         self.speech16 = Fifo()
         self.resampler = StreamResampler(OUT_RATE, IN_RATE)
-        self.vad = EnergyVad()
+        self.vad = EnergyVad(settings.mic_threshold, voicing=settings.mic_voicing)
 
         self.muted = False
         self.camera_enabled = True
@@ -227,6 +227,8 @@ class Session:
             "reply_count": len(self.reply_brain_ms),
             "barge_ins": self.barge_ins,
             "speech_dropouts": self.speech_underruns,
+            "mic_speech_s": round(self.vad.speech_frames_total * 0.02, 1),
+            "mic_ignored_noise_s": round(self.vad.ignored_frames_total * 0.02, 1),  # loud but not voiced
             "forced_stops": self.forced_stops,
             "speech_hold_ms_end": round(self.speech_hold_ms),
             "brain_step_ms_median": med(getattr(brain, "step_ms", [])),
@@ -415,11 +417,16 @@ class Session:
             log.debug("unknown message type %r", typ)
         return None
 
-    def _update_vad(self, mic: np.ndarray) -> None:
+    def _update_vad(self, mic: np.ndarray) -> np.ndarray:
+        """Runs the VAD over a chunk; returns a 0/1 mask of the samples that belong to your speech."""
         now = time.monotonic()
-        for i in range(0, mic.size, VAD_FRAME):
+        keep = np.zeros(-(-mic.size // VAD_FRAME), np.float32)
+        for j, i in enumerate(range(0, mic.size, VAD_FRAME)):
             started, ended = self.vad.update(mic[i:i + VAD_FRAME])
             if self.vad.active:
+                keep[j] = 1.0
+                if started:  # the frames that made up the onset are speech too
+                    keep[max(0, j - self.vad.onset_frames + 1):j] = 1.0
                 self.last_voice_active = now
             if ended:
                 # The VAD's hangover means speech actually ended ~hangover earlier.
@@ -439,6 +446,7 @@ class Session:
             and not self._ignoring_brain_audio()
         ):
             self._force_stop(f"you talked over her for {self.vad.voiced_ms} ms")
+        return np.repeat(keep, VAD_FRAME)[:mic.size]
 
     def _ignoring_brain_audio(self) -> bool:
         return time.monotonic() < self.ignore_brain_audio_until
@@ -480,7 +488,11 @@ class Session:
             mic = self.mic.pull(FACE_STEP)
             if self.muted:
                 mic[:] = 0.0
-            self._update_vad(mic)
+            speech_mask = self._update_vad(mic)
+            if self.settings.mic_gate:
+                # The brain and the face's listening track hear only your speech: breathing, rustling and
+                # room noise between your words become silence, so they don't count as you still talking.
+                mic = mic * speech_mask
             self.brain.feed_audio(mic)
 
             sp24, had_speech = self._next_speech()
