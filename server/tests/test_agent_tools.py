@@ -16,7 +16,7 @@ from conductor.config import Persona, Settings
 from fake_openai import FakeOpenAI
 from test_pipeline_brain import _events_until_listen, _say
 
-ALL = ["remember", "recall", "forget", "get_time", "web_search", "fetch_page", "list_files", "read_file",
+ALL = ["remember", "recall", "forget", "get_time", "web_search", "fetch_page", "view_image", "list_files", "read_file",
        "write_file", "delete_file", "run_command", "send_email", "save_permission", "revoke_permission"]
 PY = f'"{sys.executable}"'
 
@@ -134,7 +134,7 @@ def test_standing_permissions_are_confirmed_remembered_and_revocable(tmp_path):
 
 def test_without_a_folder_there_are_no_folder_tools(tmp_path):
     box = Toolbox(ALL, MemoryStore(tmp_path / "m.json"), None)
-    assert set(box.enabled) == {"remember", "recall", "forget", "get_time", "web_search", "fetch_page"}
+    assert set(box.enabled) == {"remember", "recall", "forget", "get_time", "web_search", "fetch_page", "view_image"}
     assert "own folder" not in box.prompt()
 
 
@@ -262,3 +262,62 @@ def test_send_email_asks_and_only_goes_to_allowed_addresses(tmp_path, monkeypatc
 
     # No email settings -> no email tool
     assert "send_email" not in _box(tmp_path).enabled
+
+
+# ---------------------------------------------------------------- view_image
+def _png(path, w=2000, h=1000):
+    import cv2
+    import numpy as np
+
+    img = np.zeros((h, w, 3), np.uint8)
+    img[:, : w // 2] = (0, 0, 255)  # left half red (BGR)
+    cv2.imwrite(str(path), img)
+
+
+def test_view_image_loads_scales_and_hands_over(tmp_path):
+    import base64
+
+    import cv2
+    import numpy as np
+
+    box = _box(tmp_path)
+    (tmp_path / "files" / "photos").mkdir(parents=True, exist_ok=True)
+    _png(tmp_path / "files" / "photos" / "big.png")
+    (tmp_path / "files" / "notes.txt").write_text("not an image")
+
+    assert run(box, "view_image", 0, "", path="photos/big.png") == "Here it is: photos/big.png (the image follows)."
+    ((label, url),) = box.take_images()
+    assert label == "photos/big.png" and url.startswith("data:image/jpeg;base64,") and box.take_images() == []
+    img = cv2.imdecode(np.frombuffer(base64.b64decode(url.split(",", 1)[1]), np.uint8), cv2.IMREAD_COLOR)
+    assert img.shape[:2] == (640, 1280)  # scaled to 1280 on the long side
+    assert "isn't an image" in run(box, "view_image", 0, "", path="notes.txt")
+    assert "either a path" in run(box, "view_image", 0, "")
+    assert "only paths inside your folder" in run(box, "view_image", 0, "", path="../memory.json")
+    assert "view_image" not in Toolbox(ALL + ["view_image"], None, None, vision=False).enabled
+
+
+def test_she_sees_an_image_from_her_folder(fake, tmp_path):
+    (tmp_path / "files").mkdir()
+    _png(tmp_path / "files" / "cat.png", 400, 300)
+    fake.script = [{"tool_calls": [{"name": "view_image", "arguments": {"path": "cat.png"}}]},
+                   {"content": "That's a half red picture."}]
+
+    async def main():
+        s = Settings(token="t", brain="pipeline", llm_base_url=fake.base, stt_base_url=fake.base,
+                     tts_base_url=fake.base, agent_dir=str(tmp_path / "files"))
+        brain = PipelineBrain(s, Persona(system_prompt="You are Xev.", pipeline={"turn_silence_ms": 400, "memory": False}))
+        await brain.start()
+        await _say(brain)
+        events = await _events_until_listen(brain)
+        await brain.close()
+        return brain, events
+
+    brain, events = asyncio.run(main())
+    assert "".join(e.text for e in events if e.kind == "text") == "That's a half red picture."
+    tool_msg, image_msg = fake.chat_requests[1]["messages"][-2:]
+    assert tool_msg["role"] == "tool" and "the image follows" in tool_msg["content"]
+    assert image_msg["role"] == "user" and image_msg["content"][0]["text"].endswith("cat.png")
+    assert image_msg["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    # Afterwards the conversation keeps only a note, not the picture
+    assert [m["role"] for m in brain.history] == ["user", "assistant", "tool", "user", "assistant"]
+    assert brain.history[3]["content"].endswith("(no longer attached)")

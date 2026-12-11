@@ -72,7 +72,7 @@ pipeline:
 #   tts_speed: 1.0
 #   memory: true              # her notes about you + call summaries, in /workspace/livepersona-memory.json
 #                             # (delete that file to start over, copy it to keep her memories)
-#   tools: [remember, recall, forget, get_time, web_search, fetch_page, list_files, read_file,
+#   tools: [remember, recall, forget, get_time, web_search, fetch_page, view_image, list_files, read_file,
 #           write_file, delete_file, run_command, send_email, save_permission, revoke_permission]   # take out any you don't want
 #   max_tool_rounds: 6        # tool steps per reply before she has to answer
 #   command_gpu: false        # true = her shell commands may use the GPU (shared with her face and voice)

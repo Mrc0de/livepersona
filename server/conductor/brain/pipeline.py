@@ -66,6 +66,7 @@ DEFAULT_PIPELINE: dict = {
     "timezone": None,             # e.g. "Europe/London"; None = the pod's clock (UTC on RunPod)
 }
 
+_IMAGE_NOTE = "[The image you asked to view: "  # marks the messages that carry view_image pictures
 _BACKGROUND: set[asyncio.Task] = set()  # end-of-call summaries still being written
 
 SPOKEN_STYLE = (
@@ -207,7 +208,7 @@ class PipelineBrain(Brain):
         self.memory = MemoryStore(settings.memory_file) if self.cfg["memory"] else None
         self.toolbox = Toolbox(list(self.cfg["tools"] or []), self.memory, self.cfg["timezone"],
                                folder=settings.agent_dir or None, command_gpu=bool(self.cfg["command_gpu"]),
-                               email=_email_config(settings))
+                               email=_email_config(settings), vision=bool(self.cfg["vision"]))
         self.started_at = ""
         self._system = ""
         self.summary_task: asyncio.Task | None = None
@@ -283,7 +284,7 @@ class PipelineBrain(Brain):
         s = self.settings
         transcript = "\n".join(("Them: " if m["role"] == "user" else "You: ") + m["content"] for m in history
                                if m["role"] in ("user", "assistant") and isinstance(m.get("content"), str)
-                               and m["content"].strip())
+                               and m["content"].strip() and not m["content"].startswith(_IMAGE_NOTE))
         body = {
             "model": self.model,
             "messages": [
@@ -406,14 +407,19 @@ class PipelineBrain(Brain):
                     if exc.status not in (400, 422) or turn.spoke:
                         raise
                     has_image = isinstance(messages[-1]["content"], list)
-                    if self._tools_on() and ("tool" in str(exc).lower() or not has_image):
+                    said = str(exc).lower()
+                    if "image" in said and self.vision_ok:
+                        has_image = True  # e.g. a picture from view_image: handled as vision below
+                    if self._tools_on() and not ("image" in said and self.vision_ok) and ("tool" in said or not has_image):
                         log.warning("the LLM refused tool calling (%s); tools are off for the rest of this call. "
                                     "For vLLM: --enable-auto-tool-choice --tool-call-parser <your model's>", exc)
                         self.tools_ok = False
-                    elif has_image:
+                    elif has_image and self.vision_ok:
                         # A text-only model (or one served without image support): carry on without her eyes.
                         log.warning("the LLM refused the camera image (%s); vision is off for the rest of this call", exc)
                         self.vision_ok = False
+                        if "view_image" in self.toolbox.enabled:
+                            self.toolbox.enabled.remove("view_image")
                     else:
                         raise
             else:
@@ -569,6 +575,13 @@ class PipelineBrain(Brain):
                     keep = int(self.cfg["history_tool_chars"])
                     short = result if len(result) <= keep else result[:keep] + " …[cut]"
                     turn.steps.append({"role": "tool", "tool_call_id": c["id"], "content": short})
+                shown = self.toolbox.take_images()
+                if shown:  # tool results are text only, so images she asked to see follow as a message
+                    labels = ", ".join(label for label, _url in shown)
+                    messages.append({"role": "user", "content": [
+                        {"type": "text", "text": f"{_IMAGE_NOTE}{labels}"},
+                        *({"type": "image_url", "image_url": {"url": u}} for _label, u in shown)]})
+                    turn.steps.append({"role": "user", "content": f"{_IMAGE_NOTE}{labels} (no longer attached)"})
             sentences.put_nowait(None)
             await speaker
         finally:

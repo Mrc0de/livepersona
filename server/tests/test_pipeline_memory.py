@@ -96,7 +96,7 @@ def test_web_search_round_trip(fake, tmp_path):
     first, second = fake.chat_requests
     # no folder configured here, so no file/command/permission tools
     assert {t["function"]["name"] for t in first["tools"]} == {"remember", "recall", "forget", "get_time",
-                                                               "web_search", "fetch_page"}
+                                                               "web_search", "fetch_page", "view_image"}
     assert first["tool_choice"] == "auto"
     system = first["messages"][0]["content"]
     assert "This call started on" in system and "first call" in system and "web_search" in system
@@ -187,6 +187,7 @@ def test_tool_rounds_are_capped(fake, tmp_path):
     brain, events = asyncio.run(main())
     assert _captions(events) == "It's a quarter past three."
     assert ["tools" in r for r in fake.chat_requests] == [True, True, False]  # last round must answer
-    assert {t["function"]["name"] for t in fake.chat_requests[0]["tools"]} == {"get_time", "web_search", "fetch_page"}
+    assert {t["function"]["name"] for t in fake.chat_requests[0]["tools"]} == {"get_time", "web_search", "fetch_page",
+                                                                                    "view_image"}
     assert fake.chat_requests[2]["messages"][-1]["content"].startswith("It is ")
     assert brain.summary_task is None and not (tmp_path / "memory.json").exists()  # memory off: nothing written

@@ -132,7 +132,8 @@ to be a ship's captain."). When a call ends it writes a short summary. Every cal
 summaries and the date. Everything is in one file, `/workspace/livepersona-memory.json`: copy it somewhere to
 keep it, delete it to start over.
 
-**Tools.** `remember` / `recall` / `forget`, `get_time`, `web_search`, `fetch_page`, `list_files` /
+**Tools.** `remember` / `recall` / `forget`, `get_time`, `web_search`, `fetch_page`, `view_image` (a picture
+in its folder or on the web), `list_files` /
 `read_file` / `write_file` / `delete_file` (in its folder `/workspace/livepersona-files`), `run_command`,
 `send_email`, and `save_permission` / `revoke_permission`. Before a slow step it says so ("Let me look that
 up.") instead of going quiet.

@@ -1,7 +1,7 @@
 """Tools the pipeline brain's LLM can call (OpenAI function calling).
 
   memory      remember, recall, forget                      (memory.py; one JSON file)
-  info        get_time, web_search (DuckDuckGo, no key), fetch_page
+  info        get_time, web_search (DuckDuckGo, no key), fetch_page, view_image (folder file or URL)
   agent       list_files, read_file, write_file, delete_file (inside her own folder), run_command (shell)
   email       send_email (SMTP, only to the addresses in LIVEPERSONA_EMAIL_TO)
   permission  save_permission, revoke_permission
@@ -20,6 +20,7 @@ brain notices the refusal and carries on without tools for that call.
 from __future__ import annotations
 
 import asyncio
+import base64
 import ipaddress
 import json
 import logging
@@ -43,6 +44,7 @@ from urllib.parse import urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 import httpx
+import numpy as np
 
 from .memory import MemoryStore
 
@@ -51,7 +53,8 @@ log = logging.getLogger(__name__)
 MEMORY_TOOLS = ("remember", "recall", "forget")
 FOLDER_TOOLS = ("list_files", "read_file", "write_file", "delete_file", "run_command")  # need her folder
 PERMISSION_TOOLS = ("save_permission", "revoke_permission")          # only with folder or email tools
-ALL_TOOLS = (*MEMORY_TOOLS, "get_time", "web_search", "fetch_page", *FOLDER_TOOLS, "send_email", *PERMISSION_TOOLS)
+ALL_TOOLS = (*MEMORY_TOOLS, "get_time", "web_search", "fetch_page", "view_image", *FOLDER_TOOLS, "send_email",
+             *PERMISSION_TOOLS)
 
 # What she must ask for, unless a standing permission covers it.
 CATEGORIES = {
@@ -168,6 +171,12 @@ SPECS = {
         {"url": {"type": "string", "description": "The full http(s) URL"},
          "start": {"type": "integer", "description": "Character to start from, for the next part (default 0)"}},
         ["url"]),
+    "view_image": _fn(
+        "view_image",
+        "Look at an image: a file in your folder (path) or a picture on the web (url). You see it right after "
+        "this call. (Their camera you already see with each of their turns.)",
+        {"path": {"type": "string", "description": "Image file in your folder, e.g. 'photos/cat.jpg'"},
+         "url": {"type": "string", "description": "Or a public http(s) image URL"}}),
     "list_files": _fn(
         "list_files", "List the files in your folder or in a subfolder of it.",
         {"path": {"type": "string", "description": "Subfolder (default: your whole folder)"}}),
@@ -328,6 +337,23 @@ def html_to_text(html: str) -> tuple[str, str]:
     return " ".join(p.title.split()), "\n".join(line for line in lines if line)
 
 
+def image_data_url(data: bytes, max_side: int = 1280) -> str:
+    """Any common image format -> a JPEG data URL for the LLM, scaled down so it doesn't cost too many tokens."""
+    import cv2  # in the Conductor's environment already (the face uses it)
+
+    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ToolError("that isn't an image I can open (JPEG, PNG, WebP, BMP or TIFF).")
+    h, w = img.shape[:2]
+    scale = max_side / max(h, w)
+    if scale < 1:
+        img = cv2.resize(img, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not ok:
+        raise ToolError("couldn't convert that image.")
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+
 def _part(text: str, start: int, chunk: int, again: str) -> str:
     start = max(0, start)
     piece = text[start:start + chunk]
@@ -341,7 +367,7 @@ class Toolbox:
     def __init__(self, enabled: list[str], memory: MemoryStore | None, timezone: str | None,
                  search: SearchFn = ddg_search, search_timeout: float = 15.0, folder: str | os.PathLike | None = None,
                  allow_private_fetch: bool = False, command_gpu: bool = False,
-                 email: EmailConfig | None = None) -> None:
+                 email: EmailConfig | None = None, vision: bool = True) -> None:
         unknown = [t for t in enabled if t not in SPECS]
         if unknown:
             log.warning("unknown tools in persona.yaml ignored: %s (known: %s)", unknown, ", ".join(ALL_TOOLS))
@@ -354,6 +380,7 @@ class Toolbox:
             and (memory is not None or t not in MEMORY_TOOLS)
             and (self.folder is not None or t not in FOLDER_TOOLS)
             and (has_email or t != "send_email")
+            and (vision or t != "view_image")
             and (has_folder_tools or has_email or t not in PERMISSION_TOOLS)
         ]
         if self.folder is not None and has_folder_tools:
@@ -365,6 +392,7 @@ class Toolbox:
         self.allow_private_fetch = allow_private_fetch
         self.command_gpu = command_gpu
         self.calls: dict[str, int] = {}
+        self._images: list[tuple[str, str]] = []  # (label, data URL) to show the model after this tool round
         self._perms: list[dict] = []          # standing permissions when there is no memory file
         self._asked: dict[str, int] = {}      # sensitive call -> the turn it was asked for in
         self._turn = 0
@@ -537,7 +565,21 @@ class Toolbox:
         start = int(args.get("start") or 0)
         log.info("fetching a web page")
         log.debug("fetch: %s", url)
-        headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) LivePersona/1.0", "Accept": "text/html,*/*"}
+        url, ctype, body, encoding = await self._download(url, 3_000_000, "text/html,*/*")
+        text = body.decode(encoding, "replace")
+        if "html" in ctype or (not ctype and text.lstrip()[:1] == "<"):
+            title, text = html_to_text(text)
+        elif ctype.startswith("text/") or "json" in ctype or "xml" in ctype:
+            title = ""
+        else:
+            raise ToolError(f"not a web page ({ctype or 'unknown type'}).")
+        head = f"{title}\n{url}\n\n" if title else f"{url}\n\n"
+        return head + _part(text, start, READ_CHUNK, "fetch_page")
+
+    async def _download(self, url: str, max_bytes: int, accept: str,
+                        whole: bool = False) -> tuple[str, str, bytes, str]:
+        """GET a public URL, checking every redirect hop. -> (final url, content type, body, text encoding)"""
+        headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) LivePersona/1.0", "Accept": accept}
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=False, headers=headers) as client:
             for _hop in range(6):  # redirects followed by hand, so each hop is checked
                 u = urlparse(url)
@@ -555,21 +597,39 @@ class Toolbox:
                     body = b""
                     async for chunk in r.aiter_bytes():
                         body += chunk
-                        if len(body) > 3_000_000:
+                        if len(body) > max_bytes:
+                            if whole:
+                                raise ToolError(f"that's over {max_bytes // 1_000_000} MB.")
                             break
                     encoding = r.encoding or "utf-8"
                 break
             else:
                 raise ToolError("too many redirects.")
-        text = body.decode(encoding, "replace")
-        if "html" in ctype or (not ctype and text.lstrip()[:1] == "<"):
-            title, text = html_to_text(text)
-        elif ctype.startswith("text/") or "json" in ctype or "xml" in ctype:
-            title = ""
+        return url, ctype, body, encoding
+
+    # ------------------------------------------------------------------ images
+    def take_images(self) -> list[tuple[str, str]]:
+        """Images a view_image call loaded, for the brain to show the model; clears the list."""
+        images, self._images = self._images, []
+        return images
+
+    async def _view_image(self, args: dict) -> str:
+        path, url = str(args.get("path") or "").strip(), str(args.get("url") or "").strip()
+        if bool(path) == bool(url):
+            raise ToolError("give either a path in your folder or a url.")
+        if path:
+            p = self._path(path)
+            if not p.is_file():
+                raise ToolError(f"no file called {self._rel(p)}.")
+            if p.stat().st_size > 30_000_000:
+                raise ToolError("that file is too big (over 30 MB).")
+            data, label = p.read_bytes(), self._rel(p)
         else:
-            raise ToolError(f"not a web page ({ctype or 'unknown type'}).")
-        head = f"{title}\n{url}\n\n" if title else f"{url}\n\n"
-        return head + _part(text, start, READ_CHUNK, "fetch_page")
+            log.debug("view image: %s", url)
+            label, _ctype, data, _enc = await self._download(url, 30_000_000, "image/*,*/*", whole=True)
+        self._images.append((label, await asyncio.to_thread(image_data_url, data)))
+        log.info("showing the model an image")
+        return f"Here it is: {label} (the image follows)."
 
     # ------------------------------------------------------------------ her folder
     def _path(self, rel) -> Path:

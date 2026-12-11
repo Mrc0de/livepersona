@@ -106,7 +106,7 @@ pipeline:                 # pipeline brain
   tts_speed: 1.0
   language: en
   memory: true
-  tools: [remember, recall, forget, get_time, web_search, fetch_page, list_files, read_file,
+  tools: [remember, recall, forget, get_time, web_search, fetch_page, view_image, list_files, read_file,
           write_file, delete_file, run_command, send_email, save_permission, revoke_permission]
   max_tool_rounds: 6      # tool steps per reply before it must answer
   command_gpu: false      # let its commands use the GPU (shared with the face and voice)
