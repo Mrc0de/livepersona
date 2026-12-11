@@ -24,7 +24,8 @@ her audio and video in sync. All AI runs on one GPU server (a rented RunPod pod 
   - **MiniCPM-o 4.5**: one full-duplex model that hears, sees and speaks. The lowest latency.
   - **Pipeline**: Whisper (speech-to-text) → **any OpenAI-compatible LLM** you host (e.g. vLLM) →
     Kokoro (text-to-speech). Slower to answer, but as smart as the model you point it at.
-- **Interruptible:** talk over her and she stops.
+- **Interruptible:** talk over her and she stops. Breathing, rustling and background noise near the mic
+  don't count as talking: only voiced speech does.
 - **Vision:** she sees your camera (both brains).
 - **Memory** (pipeline): she keeps notes about you and a summary of each call in one JSON file.
 - **Agent tools** (pipeline): web search (DuckDuckGo, no key), reading web pages, her own folder for
@@ -188,15 +189,12 @@ cd client; npm run build                                # also rebuilds server/w
 cd client; npm run dist                                 # Windows installer -> client\release\
 ```
 
-## Licenses
+## License
 
-LivePersona's own code is under the [MIT License](LICENSE). The models and engines it downloads and runs
-have their own licenses, and several of them are **non-commercial**:
+No license is granted: all rights reserved. You may read the code here, but copying, modifying or
+redistributing it requires the author's permission.
 
-- **AVTR-1** weights: AVTR-1 Community License. The AVTR-1 renderer: PolyForm Noncommercial 1.0.0. It uses
-  InsightFace models (non-commercial research use).
-- **MiniCPM-o 4.5**: see its model card.
-- **faster-whisper** (MIT), Whisper weights (MIT), **Kokoro-82M** (Apache 2.0), **ddgs** (MIT).
-- The LLM you connect, under its own license.
-
-You are responsible for complying with these licenses for how you use the system.
+The models and engines it downloads have their own licenses, and several are **non-commercial**:
+AVTR-1 weights (AVTR-1 Community License), the AVTR-1 renderer (PolyForm Noncommercial 1.0.0) and the
+InsightFace models it uses (non-commercial research), MiniCPM-o 4.5 (see its model card), faster-whisper and
+Whisper (MIT), Kokoro-82M (Apache 2.0), ddgs (MIT), and the LLM you connect.

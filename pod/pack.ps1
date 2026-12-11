@@ -24,7 +24,7 @@ try {
     if (Test-Path $out) { Remove-Item $out }
     & $tar -czf $out --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --exclude=*.pyc `
         --exclude=*memory*.json* --exclude=livepersona-files `
-        server pod docs/ARCHITECTURE.md docs/CONFIGURATION.md docs/PROTOCOL.md README.md LICENSE
+        server pod docs/ARCHITECTURE.md docs/CONFIGURATION.md docs/PROTOCOL.md README.md
 } finally {
     Pop-Location
 }

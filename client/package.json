@@ -5,7 +5,7 @@
   "description": "Live video call with an AI persona (thin client for the LivePersona Conductor).",
   "main": "dist/main/main.js",
   "private": true,
-  "license": "MIT",
+  "license": "UNLICENSED",
   "scripts": {
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-assets.mjs",
     "start": "npm run build && electron .",
