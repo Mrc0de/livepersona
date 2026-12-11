@@ -1,20 +1,20 @@
 # LivePersona — Avatar Assistant
 
-A self-hosted AI you talk to on a **live video call**. She sees you through your camera, hears you,
-answers out loud, and has a photorealistic animated face that lip-syncs her words and reacts while
-you talk. With the pipeline brain she can also remember you between calls, search and read the web,
+A self-hosted AI assistant you talk to on a **live video call**. It sees you through your camera, hears
+you, answers out loud, and has a photorealistic animated face that lip-syncs its words and reacts while
+you talk. With the pipeline brain it can also remember you between calls, search and read the web,
 keep files, run commands, and send email, asking first before anything sensitive.
 
 ```
  ┌─────────────── your computer ───────────────┐          ┌──────────────── GPU pod ─────────────────────┐
  │  Desktop app (Windows)  or  any web browser │  wss://  │  Conductor (FastAPI)                         │
  │  mic + camera  ───────────────────────────────────────▶│    ├─ brain: MiniCPM-o  or  STT → LLM → TTS  │
- │  her voice + face  ◀──────────────────────────────────── │    └─ face:  AVTR-1 (lip-sync + listening)  │
+ │  voice + face      ◀──────────────────────────────────── │    └─ face:  AVTR-1 (lip-sync + listening)  │
  └─────────────────────────────────────────────┘          └───────────────────────────────────────────────┘
 ```
 
 Nothing model-related runs on your computer: the client only captures your mic and camera and plays
-her audio and video in sync. All AI runs on one GPU server (a rented RunPod pod works well).
+the assistant's audio and video in sync. All AI runs on one GPU server (a rented RunPod pod works well).
 
 > New to RunPod? Signing up through [this referral link](https://runpod.io?ref=gvqhn191) gives the author
 > free RunPod credits, at no cost to you.
@@ -27,14 +27,14 @@ her audio and video in sync. All AI runs on one GPU server (a rented RunPod pod 
   - **MiniCPM-o 4.5**: one full-duplex model that hears, sees and speaks. The lowest latency.
   - **Pipeline**: Whisper (speech-to-text) → **any OpenAI-compatible LLM** you host (e.g. vLLM) →
     Kokoro (text-to-speech). Slower to answer, but as smart as the model you point it at.
-- **Interruptible:** talk over her and she stops. Breathing, rustling and background noise near the mic
+- **Interruptible:** talk over it and it stops. Breathing, rustling and background noise near the mic
   don't count as talking: only voiced speech does.
-- **Vision:** she sees your camera (both brains).
-- **Memory** (pipeline): she keeps notes about you and a summary of each call in one JSON file.
-- **Agent tools** (pipeline): web search (DuckDuckGo, no key), reading web pages, her own folder for
+- **Vision:** it sees your camera (both brains).
+- **Memory** (pipeline): it keeps notes about you and a summary of each call in one JSON file.
+- **Agent tools** (pipeline): web search (DuckDuckGo, no key), reading web pages, its own folder for
   files and projects, shell commands, email. Sensitive actions need your spoken "yes", and standing
   permissions are remembered.
-- **Open persona:** by default, *Xev* becomes whoever you and her memory say she is.
+- **Open persona:** the default persona, *Xev*, becomes whoever you and its memory say it is.
 - **Two clients:** a Windows desktop app, or a browser page served by the pod itself.
 
 ## Requirements
@@ -94,8 +94,8 @@ LIVEPERSONA_LLM_BASE_URL=https://your-llm-host/v1
 LIVEPERSONA_LLM_API_KEY=your-key            # if the endpoint needs one
 ```
 
-For vLLM, enable tool calling (`--enable-auto-tool-choice --tool-call-parser <parser for your model>`) so she can
-use her tools; without it she still talks, just without tools.
+For vLLM, enable tool calling (`--enable-auto-tool-choice --tool-call-parser <parser for your model>`) so the
+assistant can use its tools; without it, it still talks, just without tools.
 
 ### 3. Start and call
 
@@ -127,40 +127,40 @@ Switch by setting `LIVEPERSONA_BRAIN=minicpm` or `pipeline` in `/workspace/livep
 
 ## Memory, tools and the agent (pipeline brain)
 
-**Memory.** While you talk, she saves short notes ("Their dog is called Biscuit.", "They want me to be a
-ship's captain."). When a call ends she writes a short summary of it. Every call starts with her notes, recent
+**Memory.** While you talk, the assistant saves short notes ("Their dog is called Biscuit.", "They want me
+to be a ship's captain."). When a call ends it writes a short summary. Every call starts with its notes, recent
 summaries and the date. Everything is in one file, `/workspace/livepersona-memory.json`: copy it somewhere to
 keep it, delete it to start over.
 
 **Tools.** `remember` / `recall` / `forget`, `get_time`, `web_search`, `fetch_page`, `list_files` /
-`read_file` / `write_file` / `delete_file` (in her folder `/workspace/livepersona-files`), `run_command`,
-`send_email`, and `save_permission` / `revoke_permission`. Before a slow step she says so ("Let me look that
+`read_file` / `write_file` / `delete_file` (in its folder `/workspace/livepersona-files`), `run_command`,
+`send_email`, and `save_permission` / `revoke_permission`. Before a slow step it says so ("Let me look that
 up.") instead of going quiet.
 
-**Permissions.** Reading, searching and creating new files she just does. Changing or deleting files,
-running commands and sending email need your OK. She asks out loud, and the action only runs if, on your very
-next turn, she makes exactly the same request and your own words say yes. This is enforced in code, so text on
+**Permissions.** Reading, searching and creating new files happen without asking. Changing or deleting files,
+running commands and sending email need your OK. It asks out loud, and the action only runs if, on your very
+next turn, it makes exactly the same request and your own words say yes. This is enforced in code, so text on
 a web page can't approve anything. Say "you can always run commands" and, once you confirm, that standing
-permission is saved with her memory; "ask me first again" takes it back.
+permission is saved with its memory; "ask me first again" takes it back.
 
-**Guard rails.** Whatever permissions she has, her commands cannot stop her own processes, shut down the
+**Guard rails.** Whatever permissions it has, its commands cannot stop its own processes, shut down the
 server, or modify the LivePersona install. They also start without any tokens, keys or passwords in their
-environment and, by default, without GPU access. This guards against mistakes; it isn't a sandbox. Give her a
+environment and, by default, without GPU access. This guards against mistakes; it isn't a sandbox. Give it a
 machine whose contents you're comfortable with an AI changing; a disposable cloud pod is ideal.
 
-**Email.** Give her an account on a mail server and set `LIVEPERSONA_SMTP_HOST`, `_PORT`, `_USER`,
-`_PASSWORD` and `LIVEPERSONA_EMAIL_TO` (the only addresses she may write to). See
+**Email.** Give the assistant an account on a mail server and set `LIVEPERSONA_SMTP_HOST`, `_PORT`, `_USER`,
+`_PASSWORD` and `LIVEPERSONA_EMAIL_TO` (the only addresses it may write to). See
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
-## Making her yours
+## Customize
 
-Everything about her is in [`server/persona.yaml`](server/persona.yaml), re-read at the start of every call:
+The persona lives in [`server/persona.yaml`](server/persona.yaml), re-read at the start of every call:
 
-- `name` and `system_prompt`: who she is. The default prompt is deliberately open, so she becomes whoever you
-  tell her to be.
+- `name` and `system_prompt`: who it is. The default prompt is deliberately open, so it becomes whoever you
+  say it is.
 - `avatar`: a bundled AVTR-1 avatar (`elena`, `maria`, `marcus`, …) or your own **1280×720**, near-frontal
   portrait PNG; transparent PNGs are placed on `background`. Changing it needs `pod/restart-conductor.sh`.
-- `face`: how animated she is while talking and listening.
+- `face`: how animated the face is while talking and listening.
 - `brain` (MiniCPM-o) and `pipeline` (voice, pause length, vision, tools, timezone, …).
 
 Only use portraits and voices you have the right to use, and don't use this to impersonate real people.
@@ -179,7 +179,7 @@ server/   conductor/      the Conductor: /session WebSocket, brains, face driver
           speech_server/  OpenAI-compatible speech-to-text + text-to-speech for the pipeline brain
           web/            browser client served at /debug/
           tests/          pytest suite (fake LLM, fake MiniCPM-o worker, mock face; no GPU needed)
-          persona.yaml    who she is
+          persona.yaml    the persona
 pod/      setup.sh, start.sh, stop.sh, restart-conductor.sh for a bare-metal install; pack.ps1 makes a tarball
 docs/     architecture, protocol, configuration
 ```

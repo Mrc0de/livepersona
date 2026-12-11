@@ -23,9 +23,9 @@ Every binary frame starts with a 9-byte little-endian header:
 
 | Type | Payload |
 |---|---|
-| `0x10` A/V chunk | `u32` audio length, her audio (signed 16-bit PCM at `audio_out_rate`, 200 ms), `u8` frame count, then per frame a `u32` length and a JPEG |
+| `0x10` A/V chunk | `u32` audio length, the assistant's audio (signed 16-bit PCM at `audio_out_rate`, 200 ms), `u8` frame count, then per frame a `u32` length and a JPEG |
 
-Each A/V chunk holds 200 ms of her audio and the face frames for exactly that audio (5 frames at 25 fps).
+Each A/V chunk holds 200 ms of the assistant's audio and the face frames for exactly that audio (5 frames at 25 fps).
 The client schedules the frames against its audio playback clock, so lips stay in sync even when the
 network is uneven.
 
@@ -47,8 +47,8 @@ network is uneven.
 |---|---|
 | `{"type": "status", "state", "detail"}` | progress while connecting (`connecting_brain`, `loading_face`, `live`, …) |
 | `{"type": "ready", "persona_name", "video": {"width", "height", "fps"}, "audio_out_rate", "server_version"}` | the call is live |
-| `{"type": "caption", "text", "final"}` | her words as she speaks them |
-| `{"type": "flush"}` | drop buffered audio and video (she was interrupted) |
+| `{"type": "caption", "text", "final"}` | the assistant's words as they are spoken |
+| `{"type": "flush"}` | drop buffered audio and video (the assistant was interrupted) |
 | `{"type": "pong", "id", "server_ms"}` | answer to `ping` |
 | `{"type": "error", "code", "message", "fatal"}` | a problem; fatal ones end the call |
 | `{"type": "busy"}` | another call is in progress (then close code 4409) |
