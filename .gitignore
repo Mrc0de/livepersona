@@ -1,0 +1,17 @@
+# Environments and build output
+server/.venv/
+.venv/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+client/node_modules/
+client/dist/
+client/release/
+*.tar.gz
+
+# Runtime data: her memory, her files, logs, secrets
+*memory*.json*
+livepersona-files/
+*.log
+*.env
+.env*

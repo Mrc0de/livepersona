@@ -1,0 +1,15 @@
+# Conductor dependencies.
+# On the pod the Conductor runs inside the avtr-1 pixi environment, which already has
+# fastapi, uvicorn, numpy, opencv and soxr; pod/setup.sh adds websockets + pyyaml there.
+# For local development with the mock brain/face, install this file into a venv.
+fastapi>=0.110
+uvicorn>=0.30
+websockets>=13
+numpy>=1.26
+opencv-python-headless>=4.9
+pyyaml>=6
+httpx>=0.27
+python-multipart>=0.0.9
+soxr>=0.4
+# tests
+pytest>=8

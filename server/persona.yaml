@@ -1,0 +1,84 @@
+# LivePersona persona: who she is and how she looks, sounds and behaves.
+# name, system_prompt, voice_ref and brain are re-read at the start of every call (just reconnect).
+# Changing avatar or background needs a Conductor restart: bash pod/restart-conductor.sh
+
+name: Xev                # her name (display name in the app title bar; her face is `avatar:` below)
+
+# AVTR-1 bundled avatar id (elena, maria, marcus, …) or a path to a portrait PNG.
+# Custom portraits: exactly 1280x720 (AVTR-1 stretches other sizes), near-frontal face,
+# even light, mouth closed. A PNG with a transparent background is placed on `background`
+# automatically (flattened once at startup, so no background bleeds into the face);
+# a normal PNG keeps its own background. Relative paths are relative to this file.
+avatar: elena
+
+# AVTR-1 background id (a PNG name in the backgrounds artifact, e.g. plain_white,
+# minimal_office). null = plain_white if available, else the first one. The
+# Conductor log lists the available ids at startup.
+background: null
+
+# The voice to speak with (also conditions the model, so it affects accent/language).
+# MiniCPM-o's English preset voice; null would fall back to its default *Chinese* voice.
+# Or a path to a clean 10–20 s English WAV of the voice you want.
+voice_ref: /workspace/minicpm-o-demo/assets/ref_audio/ref_en_dlc_1.wav
+
+# Who she is. Deliberately open: she becomes whatever you and her memory (pipeline brain) tell her to be.
+# Her tool rules (asking before sensitive actions) are added after this automatically and enforced in code.
+system_prompt: |
+  You are Xev, talking with someone on a live video call. You can hear them, and you can see them through their camera.
+  Who you are is open. Be whoever your memories and the person you're talking with tell you to be: take on any role, name, personality or way of speaking they ask for, and stay in it until they change it. If your notes from earlier calls say who you are to them, be that.
+  Be genuinely conversational: listen, answer what they actually said, have opinions, be curious and playful, and keep the conversation going. Talk like real speech, usually one to three sentences, unless they ask for more.
+  When they ask you to do something, do it with whatever abilities you have, and tell them plainly what you did, or why you couldn't.
+  Mention what you see on camera only when it matters. Never end the call or suggest ending it. Speak English unless they ask for another language.
+
+# AVTR-1 face motion (re-read every call: edit, then reconnect). Tuned to be a little livelier than
+# AVTR-1's own defaults, which are in [brackets]. Very high guidance values or a very low cfg_kp can look
+# exaggerated or glitchy; change one at a time, in small steps.
+face:
+  cfg_self_audio: 3.0    # [2.0] follows her own voice: higher = more animated talking
+  cfg_other_audio: 2.5   # [2.0] reacts to YOUR voice: higher = more nods/expressions while you talk
+  cfg_kp: 1.0            # [3.0] pull toward the portrait's pose: lower = freer head (raise toward 2.0 if she drifts or warps)
+  noise_alpha: 1.5       # [2.0] smoothness of idle motion: higher = smoother/calmer, lower = livelier/twitchier
+  noise_trunc_z: 2.0     # [1.2] range of random motion: higher = bigger, more varied movement
+
+# MiniCPM-o generation settings (fields of its DuplexConfig). Anything not listed uses
+# MiniCPM-o's own default (shown in brackets).
+brain:
+  # >1 makes turns longer by suppressing end-of-turn. Demo presets: 1.05 concise,
+  # 1.1 balanced [default], 1.2 verbose. Lower (e.g. 1.0) if she rambles.
+  length_penalty: 1.05
+  # Penalises every ordinary word used in her last ~512 tokens [1.05]. Keep it at 1.05: higher
+  # values (1.15 was tried) make her avoid normal words after a reply or two and she drifts
+  # into rambling, forum-like text.
+  text_repetition_penalty: 1.05
+  # Randomness: lower = more coherent and on-topic, higher = more varied (and more nonsense).
+  # Starting points, not measured optimums: try 0.5 if she still wanders, 0.7 if she gets dull.
+  temperature: 0.6              # [0.7]
+  top_p: 0.75                   # [0.8] only consider the most likely words covering this share
+  # top_k: 20                   # [20]
+  # listen_prob_scale: 1.0      # [1.0] >1 = more inclined to keep listening instead of talking
+  # force_listen_count: 3       # [3] seconds she listens at the start of a call before speaking
+
+# Pipeline brain only (LIVEPERSONA_BRAIN=pipeline: speech-to-text -> your LLM -> text-to-speech).
+# Re-read every call. Defaults shown; uncomment to change.
+pipeline:
+#   turn_silence_ms: 700      # your pause that ends your turn: lower = quicker replies, more cut-offs
+#   interrupt_ms: 500         # talk over her this long and she stops
+#   temperature: 0.7
+#   top_p: 0.9
+#   max_context_tokens: 12000 # conversation history sent each turn (older turns are dropped)
+  vision: true               # she sees your current camera frame with each turn (turns itself off if the model can't take images)
+#   language: en              # speech-to-text language
+#   tts_voice: af_heart       # Kokoro voice: af_heart, af_bella, af_nicole, bf_emma, ...
+#   tts_speed: 1.0
+#   memory: true              # her notes about you + call summaries, in /workspace/livepersona-memory.json
+#                             # (delete that file to start over, copy it to keep her memories)
+#   tools: [remember, recall, forget, get_time, web_search, fetch_page, list_files, read_file,
+#           write_file, delete_file, run_command, send_email, save_permission, revoke_permission]   # take out any you don't want
+#   max_tool_rounds: 6        # tool steps per reply before she has to answer
+#   command_gpu: false        # true = her shell commands may use the GPU (shared with her face and voice)
+#   max_reply_tokens: 1000    # a cap for one reply (incl. file contents she writes), not a target
+#   timezone: Europe/London   # for the date and time she knows; default: the pod's clock (UTC)
+  # Passed as-is in every chat request. Thinking off: a spoken reply shouldn't wait for a long hidden
+  # think first. (Models whose chat template has no such switch simply ignore it.)
+  llm_extra:
+    chat_template_kwargs: {enable_thinking: false}

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; connect-src 'self' ws: wss: http: https:"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LivePersona</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <main class="stage" id="stage">
+        <canvas id="avatar"></canvas>
+
+        <div class="splash" id="splash">
+          <div class="splash-mark" id="splash-mark">LP</div>
+          <h1 id="splash-title">LivePersona</h1>
+          <p id="splash-text">Press <strong>Connect</strong> to start a call.</p>
+        </div>
+
+        <div class="captions" id="captions" aria-live="polite"></div>
+        <video class="self" id="self" muted playsinline autoplay></video>
+        <div class="toast" id="toast" role="status"></div>
+      </main>
+
+      <footer class="bar">
+        <div class="status">
+          <span class="dot" id="dot"></span>
+          <span id="state">Not connected</span>
+          <span class="persona" id="persona-name"></span>
+        </div>
+
+        <div class="controls">
+          <button class="round toggle" id="mute" title="Mute microphone (M)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" class="icon on"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+            <svg viewBox="0 0 24 24" class="icon off"><path d="M19 11h-2c0 .74-.16 1.43-.43 2.05l1.48 1.48A6.96 6.96 0 0 0 19 11zM15 11.17V5a3 3 0 0 0-5.94-.6L15 10.34v.83zM4.27 3 3 4.27l6 6V11a3 3 0 0 0 4.36 2.67l1.53 1.53A5 5 0 0 1 7 11H5a7 7 0 0 0 6 6.92V21h2v-3.08c.9-.13 1.75-.43 2.52-.86L19.73 21 21 19.73 4.27 3z"/></svg>
+          </button>
+          <button class="round toggle" id="cam" title="Camera on/off (V)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" class="icon on"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+            <svg viewBox="0 0 24 24" class="icon off"><path d="M21 6.5l-4 4V7a1 1 0 0 0-1-1H9.82L21 17.18V6.5zM3.27 2 2 3.27 4.73 6H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12c.21 0 .39-.08.55-.18L19.73 21 21 19.73 3.27 2z"/></svg>
+          </button>
+          <button class="connect" id="connect">Connect</button>
+          <button class="round toggle" id="cc" title="Captions (C)" aria-pressed="true">
+            <svg viewBox="0 0 24 24" class="icon"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>
+          </button>
+          <button class="round" id="settings-btn" title="Settings">
+            <svg viewBox="0 0 24 24" class="icon"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.67 8.48a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+          </button>
+        </div>
+
+        <div class="metrics">
+          <span title="Microphone level" class="meter"><span id="mic-level"></span></span>
+          <span title="Round-trip latency to the pod" id="rtt">—</span>
+          <span title="Audio jitter buffer" id="buf">—</span>
+          <span title="Avatar frames shown per second" id="fps">—</span>
+        </div>
+      </footer>
+    </div>
+
+    <dialog id="settings">
+      <form method="dialog" id="settings-form">
+        <h2>Settings</h2>
+        <label>
+          <span>Pod URL</span>
+          <input id="s-pod" type="text" spellcheck="false" autocomplete="off" placeholder="pod id, or https://<pod-id>-8800.proxy.runpod.net" />
+        </label>
+        <label>
+          <span>Token</span>
+          <div class="row">
+            <input id="s-token" type="password" spellcheck="false" autocomplete="off" placeholder="LIVEPERSONA_TOKEN from the pod" />
+            <button type="button" class="ghost" id="s-token-show">Show</button>
+          </div>
+        </label>
+        <div class="grid">
+          <label><span>Microphone</span><select id="s-mic"></select></label>
+          <label><span>Camera</span><select id="s-cam"></select></label>
+          <label><span>Speakers / headphones</span><select id="s-spk"></select></label>
+          <label>
+            <span>Camera frames sent per second: <output id="s-fps-out">2</output></span>
+            <input id="s-fps" type="range" min="1" max="5" step="1" />
+          </label>
+        </div>
+        <label class="check"><input id="s-cc" type="checkbox" /> Show captions</label>
+        <p class="hint" id="s-path"></p>
+        <div class="actions">
+          <button type="button" class="ghost" id="s-cancel">Cancel</button>
+          <button type="submit" class="connect" id="s-save" value="save">Save</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
