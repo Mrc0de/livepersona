@@ -36,9 +36,9 @@ system_prompt: |
 face:
   cfg_self_audio: 3.0    # [2.0] follows her own voice: higher = more animated talking
   cfg_other_audio: 2.5   # [2.0] reacts to YOUR voice: higher = more nods/expressions while you talk
-  cfg_kp: 1.0            # [3.0] pull toward the portrait's pose: lower = freer head (raise toward 2.0 if she drifts or warps)
-  noise_alpha: 1.5       # [2.0] smoothness of idle motion: higher = smoother/calmer, lower = livelier/twitchier
-  noise_trunc_z: 2.0     # [1.2] range of random motion: higher = bigger, more varied movement
+  cfg_kp: 0.8            # [3.0] pull toward the portrait's pose: lower = freer head (raise toward 2.0 if she drifts or warps)
+  noise_alpha: 2.5       # [2.0] smoothness of idle motion: higher = smoother/calmer, lower = livelier/twitchier
+  noise_trunc_z: 2.9     # [1.2] range of random motion: higher = bigger, more varied movement
 
 # MiniCPM-o generation settings (fields of its DuplexConfig). Anything not listed uses
 # MiniCPM-o's own default (shown in brackets).

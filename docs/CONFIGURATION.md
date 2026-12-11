@@ -87,9 +87,9 @@ system_prompt: |
 face:                     # AVTR-1 motion (defaults in brackets)
   cfg_self_audio: 3.0     # [2.0] how animated the face is while talking
   cfg_other_audio: 2.5    # [2.0] how much it reacts while you talk
-  cfg_kp: 1.0             # [3.0] pull toward the portrait's pose; lower = freer head
-  noise_alpha: 1.5        # [2.0] idle motion smoothness
-  noise_trunc_z: 2.0      # [1.2] range of idle motion
+  cfg_kp: 0.8             # [3.0] pull toward the portrait's pose; lower = freer head
+  noise_alpha: 2.5        # [2.0] idle motion smoothness
+  noise_trunc_z: 2.9      # [1.2] range of idle motion
 
 brain:                    # MiniCPM-o generation settings (DuplexConfig fields)
   length_penalty: 1.05
