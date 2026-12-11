@@ -189,10 +189,7 @@ cd client; npm run build                                # also rebuilds server/w
 cd client; npm run dist                                 # Windows installer -> client\release\
 ```
 
-## License
-
-No license is granted: all rights reserved. You may read the code here, but copying, modifying or
-redistributing it requires the author's permission.
+## Third-party licenses
 
 The models and engines it downloads have their own licenses, and several are **non-commercial**:
 AVTR-1 weights (AVTR-1 Community License), the AVTR-1 renderer (PolyForm Noncommercial 1.0.0) and the
