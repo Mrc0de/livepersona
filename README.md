@@ -16,6 +16,9 @@ keep files, run commands, and send email, asking first before anything sensitive
 Nothing model-related runs on your computer: the client only captures your mic and camera and plays
 her audio and video in sync. All AI runs on one GPU server (a rented RunPod pod works well).
 
+> New to RunPod? Signing up through [this referral link](https://runpod.io?ref=gvqhn191) gives the author
+> free RunPod credits, at no cost to you.
+
 ## Features
 
 - **Real-time video call** with a talking-head avatar (AVTR-1): lip-sync, head motion, and listening
