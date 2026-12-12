@@ -1,5 +1,9 @@
 # LivePersona — Avatar Assistant
 
+[![Views](https://hits.sh/github.com/Mrc0de/livepersona.svg?label=views)](https://hits.sh/github.com/Mrc0de/livepersona/)
+[![Stars](https://img.shields.io/github/stars/Mrc0de/livepersona?style=flat)](https://github.com/Mrc0de/livepersona/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/Mrc0de/livepersona)](https://github.com/Mrc0de/livepersona/commits/main)
+
 A self-hosted AI assistant you talk to on a **live video call**. It sees you through your camera, hears
 you, answers out loud, and has a photorealistic animated face that lip-syncs its words and reacts while
 you talk. With the pipeline brain it can also remember you between calls, search and read the web,
