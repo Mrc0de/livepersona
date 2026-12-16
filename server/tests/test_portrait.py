@@ -89,3 +89,17 @@ def test_avtr1_engine_uses_configured_background(tmp_path, monkeypatch):
     face.background = "does_not_exist"  # falls back like the renderer does
     out = face._flatten_portrait(src)
     assert tuple(cv2.imread(str(out))[0, 0]) == (255, 255, 255)
+
+
+def test_missing_portrait_falls_back_to_the_bundled_avatar(tmp_path, caplog):
+    from conductor.config import load_persona
+
+    persona = tmp_path / "persona.yaml"
+    persona.write_text("avatar: face.png\n", "utf-8")
+    with caplog.at_level("WARNING"):
+        assert load_persona(persona).avatar == "elena"
+    assert "not found" in caplog.text
+    (tmp_path / "face.png").write_bytes(b"png")
+    assert load_persona(persona).avatar == str((tmp_path / "face.png").resolve())
+    persona.write_text("avatar: marcus\n", "utf-8")
+    assert load_persona(persona).avatar == "marcus"

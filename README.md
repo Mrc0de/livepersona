@@ -165,8 +165,10 @@ The persona lives in [`server/persona.yaml`](server/persona.yaml), re-read at th
 
 - `name` and `system_prompt`: who it is. The default prompt is deliberately open, so it becomes whoever you
   say it is.
-- `avatar`: a bundled AVTR-1 avatar (`elena`, `maria`, `marcus`, …) or your own **1280×720**, near-frontal
-  portrait PNG; transparent PNGs are placed on `background`. Changing it needs `pod/restart-conductor.sh`.
+- `avatar`: the face. Put a **1280×720**, near-frontal portrait PNG at `/workspace/face.png` and it's used
+  automatically; without one, the bundled avatar `elena` is. Any other path or bundled avatar (`maria`,
+  `marcus`, …) works too. Transparent PNGs are placed on `background`. Changing the face needs
+  `pod/restart-conductor.sh`.
 - `face`: how animated the face is while talking and listening.
 - `brain` (MiniCPM-o) and `pipeline` (voice, pause length, speaking up, vision, tools, timezone, …).
 

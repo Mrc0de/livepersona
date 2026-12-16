@@ -4,12 +4,14 @@
 
 name: Xev                # her name (display name in the app title bar; her face is `avatar:` below)
 
-# AVTR-1 bundled avatar id (elena, maria, marcus, …) or a path to a portrait PNG.
+# A path to a portrait PNG, or a bundled AVTR-1 avatar id (elena, maria, marcus, …).
+# Put your own face at /workspace/face.png and it is used from the next Conductor start;
+# while that file doesn't exist, the bundled avatar "elena" is used instead.
 # Custom portraits: exactly 1280x720 (AVTR-1 stretches other sizes), near-frontal face,
 # even light, mouth closed. A PNG with a transparent background is placed on `background`
 # automatically (flattened once at startup, so no background bleeds into the face);
 # a normal PNG keeps its own background. Relative paths are relative to this file.
-avatar: elena
+avatar: /workspace/face.png
 
 # AVTR-1 background id (a PNG name in the backgrounds artifact, e.g. plain_white,
 # minimal_office). null = plain_white if available, else the first one. The
