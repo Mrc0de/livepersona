@@ -107,8 +107,13 @@ pipeline:                 # pipeline brain
   language: en
   memory: true
   tools: [remember, recall, forget, get_time, web_search, fetch_page, view_image, list_files, read_file,
-          write_file, delete_file, run_command, send_email, save_permission, revoke_permission]
+          write_file, delete_file, run_command, send_email, save_permission, revoke_permission, stay_quiet]
   max_tool_rounds: 6      # tool steps per reply before it must answer
+  greeting: true          # says hello first when a call connects
+  max_extra_turns: 2      # after a reply, may go on this many times if you stay silent (0 = never)
+  continue_after_ms: 1500 # ...after this much silence
+  idle_after_s: 25        # after this much silence, may say something; the wait doubles each time (0 = never)
+  idle_max: 3             # at most this many times until you speak again
   command_gpu: false      # let its commands use the GPU (shared with the face and voice)
   timezone: Europe/London # for the date and time it knows (default: the server's clock)
   llm_extra:              # merged into every chat request, e.g. to turn off a model's thinking mode:

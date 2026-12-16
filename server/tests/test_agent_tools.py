@@ -193,7 +193,8 @@ def test_she_asks_out_loud_then_runs_it_when_you_say_yes(fake, tmp_path):
     async def main():
         s = Settings(token="t", brain="pipeline", llm_base_url=fake.base, stt_base_url=fake.base,
                      tts_base_url=fake.base, memory_file=str(tmp_path / "memory.json"), agent_dir=str(tmp_path / "files"))
-        brain = PipelineBrain(s, Persona(name="Xev", system_prompt="You are Xev.", pipeline={"turn_silence_ms": 400}))
+        brain = PipelineBrain(s, Persona(name="Xev", system_prompt="You are Xev.", pipeline={
+            "turn_silence_ms": 400, "greeting": False, "max_extra_turns": 0, "idle_after_s": 0}))
         await brain.start()
         fake.transcript = "what is six times seven"
         await _say(brain)
@@ -305,7 +306,8 @@ def test_she_sees_an_image_from_her_folder(fake, tmp_path):
     async def main():
         s = Settings(token="t", brain="pipeline", llm_base_url=fake.base, stt_base_url=fake.base,
                      tts_base_url=fake.base, agent_dir=str(tmp_path / "files"))
-        brain = PipelineBrain(s, Persona(system_prompt="You are Xev.", pipeline={"turn_silence_ms": 400, "memory": False}))
+        brain = PipelineBrain(s, Persona(system_prompt="You are Xev.", pipeline={
+            "turn_silence_ms": 400, "memory": False, "greeting": False, "max_extra_turns": 0, "idle_after_s": 0}))
         await brain.start()
         await _say(brain)
         events = await _events_until_listen(brain)

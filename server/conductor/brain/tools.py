@@ -5,6 +5,7 @@
   agent       list_files, read_file, write_file, delete_file (inside her own folder), run_command (shell)
   email       send_email (SMTP, only to the addresses in LIVEPERSONA_EMAIL_TO)
   permission  save_permission, revoke_permission
+  call        stay_quiet (stop speaking up unprompted, until told otherwise)
 
 Sensitive actions (changing or deleting an existing file, any shell command, saving a standing permission)
 need the user's OK, and the check is in code, not only in her prompt: the first call is refused with
@@ -54,7 +55,9 @@ MEMORY_TOOLS = ("remember", "recall", "forget")
 FOLDER_TOOLS = ("list_files", "read_file", "write_file", "delete_file", "run_command")  # need her folder
 PERMISSION_TOOLS = ("save_permission", "revoke_permission")          # only with folder or email tools
 ALL_TOOLS = (*MEMORY_TOOLS, "get_time", "web_search", "fetch_page", "view_image", *FOLDER_TOOLS, "send_email",
-             *PERMISSION_TOOLS)
+             *PERMISSION_TOOLS, "stay_quiet")
+# What she may use when she speaks up by herself. Everything else needs the user to have just said something.
+OWN_TURN_TOOLS = ("remember", "recall", "get_time", "web_search", "fetch_page", "view_image", "list_files", "read_file")
 
 # What she must ask for, unless a standing permission covers it.
 CATEGORIES = {
@@ -209,6 +212,12 @@ SPECS = {
          "command_prefix": {"type": "string",
                             "description": "run_commands only: allow just commands starting with this, e.g. 'df'"}},
         ["category"]),
+    "stay_quiet": _fn(
+        "stay_quiet",
+        "Turn your speaking up by yourself off or on. Call it with quiet=true when they ask you to be quiet, stop "
+        "checking in, or wait until they talk to you; with quiet=false when they want you to speak up again. You "
+        "still answer whenever they talk to you.",
+        {"quiet": {"type": "boolean"}}, ["quiet"]),
     "send_email": _fn(
         "send_email",
         "Send an email from your own address. Only to the addresses listed for you (by default the first one). "
@@ -367,7 +376,7 @@ class Toolbox:
     def __init__(self, enabled: list[str], memory: MemoryStore | None, timezone: str | None,
                  search: SearchFn = ddg_search, search_timeout: float = 15.0, folder: str | os.PathLike | None = None,
                  allow_private_fetch: bool = False, command_gpu: bool = False,
-                 email: EmailConfig | None = None, vision: bool = True) -> None:
+                 email: EmailConfig | None = None, vision: bool = True, speaks_up: bool = False) -> None:
         unknown = [t for t in enabled if t not in SPECS]
         if unknown:
             log.warning("unknown tools in persona.yaml ignored: %s (known: %s)", unknown, ", ".join(ALL_TOOLS))
@@ -381,6 +390,7 @@ class Toolbox:
             and (self.folder is not None or t not in FOLDER_TOOLS)
             and (has_email or t != "send_email")
             and (vision or t != "view_image")
+            and (speaks_up or t != "stay_quiet")
             and (has_folder_tools or has_email or t not in PERMISSION_TOOLS)
         ]
         if self.folder is not None and has_folder_tools:
@@ -391,6 +401,7 @@ class Toolbox:
         self.search_timeout = search_timeout
         self.allow_private_fetch = allow_private_fetch
         self.command_gpu = command_gpu
+        self.quiet = False  # stay_quiet: the user doesn't want her to speak up by herself
         self.calls: dict[str, int] = {}
         self._images: list[tuple[str, str]] = []  # (label, data URL) to show the model after this tool round
         self._perms: list[dict] = []          # standing permissions when there is no memory file
@@ -424,6 +435,10 @@ class Toolbox:
         self._user_text = user_text
         self._turn = turn
         self._asked = {k: t for k, t in self._asked.items() if t >= turn - 1}
+
+    def waiting_for_ok(self, turns: int) -> bool:
+        """She asked for permission in the last completed turn and they haven't answered yet."""
+        return any(t >= turns - 1 for t in self._asked.values())
 
     # ------------------------------------------------------------------ permissions
     def permissions(self) -> list[dict]:
@@ -486,11 +501,16 @@ class Toolbox:
                 f"{name} again in your next reply with exactly the same arguments.")
 
     # ------------------------------------------------------------------ running a call
-    async def run(self, name: str, arguments: str) -> str:
-        """Runs one call; always returns text for the model (errors included), never raises."""
+    async def run(self, name: str, arguments: str, own_turn: bool = False) -> str:
+        """Runs one call; always returns text for the model (errors included), never raises. `own_turn`: she is
+        speaking up by herself, so nothing that changes anything runs, whatever standing permissions exist."""
         self.calls[name] = self.calls.get(name, 0) + 1
         if name not in self.enabled:
             return f"Error: there is no tool called {name!r}."
+        if own_turn and name not in OWN_TURN_TOOLS:
+            log.info("refused %s: they haven't said anything", name)
+            return (f"Error: {name} isn't available while you're speaking up by yourself. Suggest it to them, and do "
+                    f"it once they've answered.")
         try:
             args = json.loads(arguments or "{}")
             if not isinstance(args, dict):
@@ -537,6 +557,11 @@ class Toolbox:
         gone = self.memory.forget(str(args.get("fact", "")))
         log.info("memory: forgot %d", len(gone))
         return ("Deleted: " + " | ".join(gone)) if gone else "No saved fact matched that; nothing deleted."
+
+    async def _stay_quiet(self, args: dict) -> str:
+        self.quiet = bool(args.get("quiet", True))
+        log.info("speaking up by herself: %s", "off" if self.quiet else "on")
+        return "You'll only speak when they talk to you." if self.quiet else "You may speak up by yourself again."
 
     async def _get_time(self, args: dict) -> str:
         return "It is " + now_text(self.timezone) + "."

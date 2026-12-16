@@ -19,7 +19,8 @@ class BrainUnavailable(RuntimeError):
 
 @dataclass
 class BrainEvent:
-    kind: Literal["audio", "text", "listen", "status", "error"]
+    # "interrupt": the user talked over speech that is already queued; drop what hasn't been played.
+    kind: Literal["audio", "text", "listen", "interrupt", "status", "error"]
     audio: np.ndarray | None = None  # 24 kHz mono float32 (kind == "audio")
     text: str = ""  # caption delta (text) / detail (status, error)
     state: str = ""  # status state, or error code
@@ -34,6 +35,9 @@ class Brain(ABC):
         self.camera_enabled = True
         self.user_speaking = False  # set by the session from its VAD
         self.last_user_voice_end: float = 0.0
+        self.unplayed_s: float = 0.0  # set by the session: speech queued but not played yet
+        self.muted = False  # set by the session: the user muted their mic
+        self.own_turn = False  # the current speech wasn't prompted by the user (greeting, filling a silence)
 
     @abstractmethod
     async def start(self) -> None: ...

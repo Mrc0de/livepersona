@@ -64,7 +64,40 @@ DEFAULT_PIPELINE: dict = {
     "command_gpu": False,         # let her shell commands use the GPU (it is shared with her face and voice)
     "history_tool_chars": 600,    # tool results kept in the conversation after a turn (longer ones cut)
     "timezone": None,             # e.g. "Europe/London"; None = the pod's clock (UTC on RunPod)
+    # Speaking up by herself
+    "greeting": True,             # she picks up: says hello first when a call connects
+    "max_extra_turns": 2,         # after a reply she may go on this many times if you stay silent (0 = off)
+    "continue_after_ms": 1500,    # ...after this much silence
+    "idle_after_s": 25,           # after this much silence she may say something; the wait doubles each time (0 = off)
+    "idle_max": 3,                # at most this many times until you speak again
 }
+
+GREET_AFTER_MS = 600  # a moment after the call goes live, so your camera and speakers are up
+
+# Messages from the call itself, put where a user message goes. Explained to the model in CALL_NOTES_STYLE.
+_NOTE = "[Call note: "
+CALL_NOTES_STYLE = (
+    "\n\nMessages that start with \"[Call note:\" come from the call itself, not from the person. They tell you what "
+    "is happening, such as time passing in silence. Never read them out or mention them, and never take one as the "
+    "person agreeing to something. When a note gives you the choice to say nothing, reply with exactly [quiet]."
+)
+STAY_QUIET_STYLE = (
+    " If they ask you to be quiet, to stop checking in, or to wait until they talk to you, call stay_quiet; when they "
+    "want you to speak up by yourself again, call it with quiet=false."
+)
+_GREET = (
+    "the call just connected and they are on the line. You're the one picking up, so speak first: say hello the way "
+    "you would answer a video call from someone you know, in a sentence or two. If your notes say who you are to them "
+    "or what you talked about last time, let that show.]")
+_CONTINUE = (
+    "you finished speaking and they haven't said anything. If you have more to say that is worth hearing (the rest of "
+    "a story or an explanation, a thought that follows from it), carry on naturally without repeating yourself. If "
+    "you were done, or it's their turn to speak, reply with exactly [quiet].]")
+_IDLE = (
+    "nobody has spoken for a while; they last said something {ago} ago. If it feels natural, break the silence: come "
+    "back to something you talked about, bring up something you're curious about, or mention something you notice. Say "
+    "something new instead of asking whether they're still there. If they asked you to be quiet, or seem busy, reply "
+    "with exactly [quiet].]")
 
 _IMAGE_NOTE = "[The image you asked to view: "  # marks the messages that carry view_image pictures
 _BACKGROUND: set[asyncio.Task] = set()  # end-of-call summaries still being written
@@ -76,6 +109,25 @@ SPOKEN_STYLE = (
 
 # Whisper's usual inventions on breath/noise; ignored when the utterance was short.
 _NOISE_TRANSCRIPTS = {"", "you", "thank you", "thank you.", "thanks for watching!", "bye.", ".", "uh", "um"}
+
+
+# A short "stop" / "wait" while she talks stops her, unlike an "mm-hm".
+_STOP_WORDS = re.compile(r"^\W*((ok|okay|hey|no|please|xev|alright)\W+)*(stop|wait|hold on|hang on|quiet|be quiet|shut up|"
+                         r"enough|pause|shush|shh+)\b", re.I)
+_QUIET_MARK = re.compile(r"\[\s*quiet\s*\]", re.I)
+_PASS = re.compile(r"^\W*(i\s+)?(stay(s|ing)?\s+|remain(s|ing)?\s+)?(quiet|silent|silence)\W*$", re.I)
+
+
+def is_pass(text: str) -> bool:
+    """She was offered the chance to speak and chose not to."""
+    return bool(re.match(r"\s*\[\s*quiet\s*\]", text, re.I) or _PASS.match(text))
+
+
+def ago_text(seconds: float) -> str:
+    s = int(round(seconds))
+    if s < 90:
+        return f"{s} seconds"
+    return f"{round(s / 60)} minutes"
 
 
 # ---------------------------------------------------------------------------------------------- text helpers
@@ -134,6 +186,7 @@ def split_sentence(buf: str, min_len: int = 12, max_len: int = 220) -> tuple[str
 
 def clean_for_speech(text: str) -> str:
     """Strip what TTS shouldn't read aloud: stage directions, markdown, emojis."""
+    text = _QUIET_MARK.sub(" ", text)
     text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)  # **bold** -> bold
     text = re.sub(r"(?<!\*)\*(?!\s)[^*\n]{1,80}(?<!\s)\*(?!\*)", " ", text)               # *smiles*
     text = re.sub(r"(?m)^\s*(#+|[-•]|\d+[.)])\s+", "", text)  # headings, bullets, numbered lists
@@ -157,12 +210,31 @@ def to_wav_bytes(audio: np.ndarray, rate: int = IN_RATE) -> bytes:
 class _Turn:
     """State of one reply. Kept per reply so a cancelled one finishing late can't touch the next."""
 
-    def __init__(self, audio: np.ndarray) -> None:
-        self.audio = audio
+    def __init__(self, audio: np.ndarray | None = None, own: bool = False) -> None:
+        self.audio = audio if audio is not None else np.zeros(0, np.float32)
+        self.own = own  # she speaks up by herself: she may choose to stay quiet instead
+        self.passed = False
+        self.queued = False  # something was sent to text-to-speech
+        self.cut = False  # interrupted by the user
+        self.unplayed_s = 0.0  # ...with this much of it not heard yet
+        self.sentences: list[list] = []  # [text, seconds of audio] as produced
         self.spoke = False
         self.spoken_text = ""
         self.steps: list[dict] = []  # tool calls and (shortened) results, kept in the conversation
         self.final_text = ""
+
+    def heard_text(self) -> str:
+        """What the user actually got to hear of it: everything produced, minus what wasn't played yet."""
+        left = sum(s for _t, s in self.sentences) - self.unplayed_s
+        heard = []
+        for text, seconds in self.sentences:
+            if left >= seconds - 0.05:
+                heard.append(text)
+            elif left > 0:
+                words = text.split()
+                heard.append(" ".join(words[: int(len(words) * left / seconds)]))
+            left -= seconds
+        return " ".join(t for t in heard if t)
 
 
 def _email_config(s: Settings) -> EmailConfig | None:
@@ -208,12 +280,24 @@ class PipelineBrain(Brain):
         self.memory = MemoryStore(settings.memory_file) if self.cfg["memory"] else None
         self.toolbox = Toolbox(list(self.cfg["tools"] or []), self.memory, self.cfg["timezone"],
                                folder=settings.agent_dir or None, command_gpu=bool(self.cfg["command_gpu"]),
-                               email=_email_config(settings), vision=bool(self.cfg["vision"]))
+                               email=_email_config(settings), vision=bool(self.cfg["vision"]),
+                               speaks_up=bool(self.cfg["max_extra_turns"] or self.cfg["idle_after_s"]))
         self.started_at = ""
         self._system = ""
         self.summary_task: asyncio.Task | None = None
         self.turns = 0
         self.interruptions = 0
+
+        # Speaking up by herself; all times are counted in audio fed, i.e. call time.
+        self._live_ms = 0.0
+        self._greeted = not self.cfg["greeting"]
+        self._quiet_ms = 0.0  # nobody has spoken for this long
+        self._since_user_ms = 0.0  # you last spoke this long ago
+        self._may_continue = False
+        self._extra_turns = 0
+        self._idle_count = 0
+        self._idle_from_ms = 0.0
+        self.own_turns = 0
 
     # ------------------------------------------------------------------ lifecycle
     def _auth(self, key: str) -> dict:
@@ -257,6 +341,8 @@ class PipelineBrain(Brain):
         parts = [self.persona.system_prompt.rstrip() + SPOKEN_STYLE]
         if self.toolbox.enabled:
             parts.append(self.toolbox.prompt())
+        if self.cfg["greeting"] or self.cfg["max_extra_turns"] or self.cfg["idle_after_s"]:
+            parts.append(CALL_NOTES_STYLE + (STAY_QUIET_STYLE if "stay_quiet" in self.toolbox.enabled else ""))
         if self.memory is not None or self.toolbox.enabled:
             self.started_at = now_text(self.cfg["timezone"])
             parts.append(f"\n\nThis call started on {self.started_at}.")
@@ -284,7 +370,7 @@ class PipelineBrain(Brain):
         s = self.settings
         transcript = "\n".join(("Them: " if m["role"] == "user" else "You: ") + m["content"] for m in history
                                if m["role"] in ("user", "assistant") and isinstance(m.get("content"), str)
-                               and m["content"].strip() and not m["content"].startswith(_IMAGE_NOTE))
+                               and m["content"].strip() and not m["content"].startswith((_IMAGE_NOTE, _NOTE)))
         body = {
             "model": self.model,
             "messages": [
@@ -320,7 +406,8 @@ class PipelineBrain(Brain):
         self._frame_t = time.monotonic()
 
     def force_listen(self, units: int = 2) -> None:
-        self._interrupt("forced to listen")
+        if not self._interrupt("forced to listen"):
+            self.emit(BrainEvent("listen"))  # nothing running: confirm at once, so the next reply isn't ignored
 
     def _reply_active(self) -> bool:
         # A reply being cancelled counts as gone: it will not speak again.
@@ -348,7 +435,7 @@ class PipelineBrain(Brain):
                     if self._thinking():
                         # You weren't finished: drop the pending answer and answer the whole thought.
                         log.info("you kept talking; waiting for the rest before answering")
-                        self._carry = self._turn.audio if self._turn else None
+                        self._carry = self._turn.audio if self._turn and self._turn.audio.size else None
                         self._reply.cancel()  # type: ignore[union-attr]
                 continue
             self._utt.append(frame)
@@ -357,36 +444,109 @@ class PipelineBrain(Brain):
                 self._silence_ms = 0
             else:
                 self._silence_ms += 20
-            if self._speaking() and self._voiced_ms >= self.cfg["interrupt_ms"]:
+            if self._voiced_ms >= self.cfg["interrupt_ms"] and (self._speaking() or self.unplayed_s > 0):
                 self._interrupt(f"you talked over her for {self._voiced_ms} ms")
             if (self._silence_ms >= self.cfg["turn_silence_ms"]
                     or len(self._utt) * 20 >= self.cfg["max_utterance_s"] * 1000):
                 self._end_utterance()
+        self._maybe_speak_up(chunk.size * 1000 / IN_RATE)
+
+    def _maybe_speak_up(self, ms: float) -> None:
+        """Called every tick: greet, go on, or break a silence, when it is her place to."""
+        self._live_ms += ms
+        self._since_user_ms += ms
+        active = self._reply_active()
+        if self._in_utt or self.unplayed_s > 0 or self._speaking():
+            self._quiet_ms = self._idle_from_ms = 0.0
+            return
+        if not self._greeted:
+            if active:
+                self._greeted = True  # you spoke first; she answers that instead
+            elif self._live_ms >= GREET_AFTER_MS:
+                self._greeted = True
+                self._speak_up("greeting", _GREET, "the call connected and you picked up.]")
+            return
+        if self.muted:  # you stepped away from the conversation
+            self._quiet_ms = self._idle_from_ms = 0.0
+            return
+        self._quiet_ms += ms
+        if active or self.toolbox.quiet or self.toolbox.waiting_for_ok(self.turns):
+            return
+        if self._may_continue and self._quiet_ms >= self.cfg["continue_after_ms"]:
+            self._may_continue = False
+            if self._extra_turns < int(self.cfg["max_extra_turns"] or 0):
+                self._extra_turns += 1
+                self._speak_up("continue", _CONTINUE, "they stayed silent, so you went on.]")
+                return
+        wait_ms = float(self.cfg["idle_after_s"] or 0) * 1000 * 2 ** self._idle_count
+        if wait_ms and self._idle_count < int(self.cfg["idle_max"]) and self._quiet_ms - self._idle_from_ms >= wait_ms:
+            self._idle_count += 1
+            self._idle_from_ms = self._quiet_ms
+            ago = ago_text(self._since_user_ms / 1000)
+            self._speak_up("idle", _IDLE.format(ago=ago), f"{ago} after they last spoke, you broke the silence.]")
+
+    def _speak_up(self, kind: str, note: str, remembered: str) -> None:
+        self._reply = asyncio.get_running_loop().create_task(self._own_turn(kind, _NOTE + note, _NOTE + remembered))
 
     def _end_utterance(self) -> None:
         frames, voiced_ms = self._utt, self._voiced_ms
         self._in_utt, self._utt = False, []
         if voiced_ms < self.cfg["min_utterance_ms"]:
             return
-        if self._reply_active():
-            return  # a short "mm-hm" while she talks: let her continue
         keep_silence = max(0, len(frames) - max(0, self._silence_ms - 200) // 20)
         audio = np.concatenate(frames[:keep_silence]) if frames else np.zeros(0, np.float32)
+        if self._reply_active() or self.unplayed_s > 1.0:
+            # A short "mm-hm" while she talks: let her continue, unless it was a "stop" or "wait".
+            task = asyncio.get_running_loop().create_task(self._interjection(audio, voiced_ms))
+            _BACKGROUND.add(task)
+            task.add_done_callback(_BACKGROUND.discard)
+            return
         if self._carry is not None:
             audio = np.concatenate([self._carry, np.zeros(IN_RATE // 5, np.float32), audio])
             self._carry = None
         self._reply = asyncio.get_running_loop().create_task(self._respond(audio, voiced_ms))
 
-    def _interrupt(self, reason: str) -> None:
-        if not self._reply_active():
+    async def _interjection(self, audio: np.ndarray, voiced_ms: int) -> None:
+        try:
+            text = await self._transcribe(audio)
+        except Exception as exc:  # noqa: BLE001
+            log.debug("could not check a short interjection: %s", exc)
             return
+        if _STOP_WORDS.match(text) and self._interrupt("you told her to stop"):
+            self._reply = asyncio.get_running_loop().create_task(self._respond(audio, voiced_ms))
+
+    def _interrupt(self, reason: str) -> bool:
+        """Stop her, whether she is still producing the reply or only has queued speech left to play."""
+        active, turn = self._reply_active(), self._turn
+        if turn is None or not (active or self.unplayed_s > 0):
+            return False
         log.info("stopping her reply: %s", reason)
         self.interruptions += 1
-        self._reply.cancel()
+        self._may_continue = False
+        turn.cut, turn.unplayed_s, self.unplayed_s = True, self.unplayed_s, 0.0
+        if active:
+            self._reply.cancel()  # type: ignore[union-attr]  # _finish_cut() records it and tells the session
+            return True
+        # The reply was complete and recorded, but you didn't hear all of it.
+        if self.history and self.history[-1]["role"] == "assistant":
+            said = self.history[-1]["content"]
+            unheard = len(turn.spoken_text) - len(turn.heard_text())
+            if unheard > 0:
+                self.history[-1] = {"role": "assistant",
+                                    "content": (said[: max(0, len(said) - unheard)].rstrip() + " …").strip()}
+        self.emit(BrainEvent("interrupt"))
+        return True
+
+    def _finish_cut(self, turn: _Turn, user_text: str) -> None:
+        """She was cut off mid-reply: remember what you actually got to hear."""
+        if user_text and turn.spoke:
+            self.history += [{"role": "user", "content": user_text},
+                             {"role": "assistant", "content": (turn.heard_text() + " …").strip()}]
 
     # ------------------------------------------------------------------ one turn
     async def _respond(self, audio: np.ndarray, voiced_ms: int) -> None:
         turn = self._turn = _Turn(audio)
+        self.own_turn = False
         user_text = ""
         t0 = time.monotonic()
         try:
@@ -397,40 +557,17 @@ class PipelineBrain(Brain):
             log.info("heard %d words (%.0f ms of speech) in %.0f ms", len(user_text.split()), voiced_ms,
                      (t_stt - t0) * 1000)
             log.debug("you said: %s", user_text)
+            self._since_user_ms = self._idle_from_ms = 0.0
+            self._extra_turns = self._idle_count = 0
+            self._may_continue = False
             self.toolbox.begin_turn(user_text, self.turns)
-            for _attempt in range(3):
-                messages = self._messages(user_text)
-                try:
-                    reply = await self._speak_reply(messages, t_stt, turn)
-                    break
-                except LlmHttpError as exc:
-                    if exc.status not in (400, 422) or turn.spoke:
-                        raise
-                    has_image = isinstance(messages[-1]["content"], list)
-                    said = str(exc).lower()
-                    if "image" in said and self.vision_ok:
-                        has_image = True  # e.g. a picture from view_image: handled as vision below
-                    if self._tools_on() and not ("image" in said and self.vision_ok) and ("tool" in said or not has_image):
-                        log.warning("the LLM refused tool calling (%s); tools are off for the rest of this call. "
-                                    "For vLLM: --enable-auto-tool-choice --tool-call-parser <your model's>", exc)
-                        self.tools_ok = False
-                    elif has_image and self.vision_ok:
-                        # A text-only model (or one served without image support): carry on without her eyes.
-                        log.warning("the LLM refused the camera image (%s); vision is off for the rest of this call", exc)
-                        self.vision_ok = False
-                        if "view_image" in self.toolbox.enabled:
-                            self.toolbox.enabled.remove("view_image")
-                    else:
-                        raise
-            else:
-                raise BrainUnavailable("the LLM keeps refusing the request")
+            reply = await self._converse(user_text, t_stt, turn)
             self.history += [{"role": "user", "content": user_text}, *turn.steps,
                              {"role": "assistant", "content": turn.final_text if turn.steps else reply}]
             self.turns += 1
+            self._offer_to_continue(turn)
         except asyncio.CancelledError:
-            if user_text and turn.spoke:  # she was cut off: remember what she actually got to say
-                self.history += [{"role": "user", "content": user_text},
-                                 {"role": "assistant", "content": (turn.spoken_text + " …").strip()}]
+            self._finish_cut(turn, user_text)
             raise
         except BrainUnavailable as exc:
             log.error("%s", exc)
@@ -439,10 +576,71 @@ class PipelineBrain(Brain):
             log.exception("pipeline turn failed")
             self.emit(BrainEvent("error", state="brain_error", text=f"{type(exc).__name__}: {exc}"))
         finally:
-            if turn.spoke:
-                self.emit(BrainEvent("listen"))
+            self._end_turn(turn)
 
-    def _messages(self, user_text: str) -> list[dict]:
+    def _end_turn(self, turn: _Turn) -> None:
+        if turn.cut and turn.spoke:
+            self.emit(BrainEvent("interrupt"))
+        if turn.spoke:
+            self.emit(BrainEvent("listen"))
+
+    def _offer_to_continue(self, turn: _Turn) -> None:
+        # Never past a question: then it's your turn to speak.
+        self._may_continue = turn.spoke and not turn.spoken_text.rstrip(" \"')").endswith("?")
+
+    async def _own_turn(self, kind: str, note: str, remembered: str) -> None:
+        """She speaks without being spoken to. She may also decide to stay quiet."""
+        turn = self._turn = _Turn(own=True)
+        self.own_turn = True
+        try:
+            reply = await self._converse(note, time.monotonic(), turn, image=kind != "continue")
+            if turn.passed or not turn.spoke:
+                log.info("%s: she chose to stay quiet", kind)
+                return
+            log.info("%s: she spoke up by herself (%d words)", kind, len(reply.split()))
+            self.own_turns += 1
+            self.history += [{"role": "user", "content": remembered}, *turn.steps,
+                             {"role": "assistant", "content": turn.final_text if turn.steps else reply}]
+            if kind == "continue":
+                self._offer_to_continue(turn)
+        except asyncio.CancelledError:
+            self._finish_cut(turn, remembered)
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("%s failed: %s", kind, exc)
+            if kind == "greeting":  # the first sign that the LLM or the voice isn't working
+                self.emit(BrainEvent("error", state="brain_unavailable", text=str(exc)))
+        finally:
+            self._end_turn(turn)
+
+    async def _converse(self, text: str, t_start: float, turn: _Turn, image: bool = True) -> str:
+        """One reply to `text`, dropping images or tools for the rest of the call if the LLM refuses them."""
+        for _attempt in range(3):
+            messages = self._messages(text, image)
+            try:
+                return await self._speak_reply(messages, t_start, turn)
+            except LlmHttpError as exc:
+                if exc.status not in (400, 422) or turn.spoke:
+                    raise
+                has_image = isinstance(messages[-1]["content"], list)
+                said = str(exc).lower()
+                if "image" in said and self.vision_ok:
+                    has_image = True  # e.g. a picture from view_image: handled as vision below
+                if self._tools_on() and not ("image" in said and self.vision_ok) and ("tool" in said or not has_image):
+                    log.warning("the LLM refused tool calling (%s); tools are off for the rest of this call. "
+                                "For vLLM: --enable-auto-tool-choice --tool-call-parser <your model's>", exc)
+                    self.tools_ok = False
+                elif has_image and self.vision_ok:
+                    # A text-only model (or one served without image support): carry on without her eyes.
+                    log.warning("the LLM refused the camera image (%s); vision is off for the rest of this call", exc)
+                    self.vision_ok = False
+                    if "view_image" in self.toolbox.enabled:
+                        self.toolbox.enabled.remove("view_image")
+                else:
+                    raise
+        raise BrainUnavailable("the LLM keeps refusing the request")
+
+    def _messages(self, user_text: str, image: bool = True) -> list[dict]:
         system = {"role": "system", "content": self._system or self._build_system_prompt()}
         budget = int(self.cfg["max_context_tokens"]) * 4 - len(system["content"]) - len(user_text) - 2000
         history: list[dict] = []
@@ -455,7 +653,8 @@ class PipelineBrain(Brain):
         while history and history[0]["role"] != "user":  # never start mid-turn (orphan tool results)
             history.pop(0)
         content: str | list = user_text
-        if self.cfg["vision"] and self.vision_ok and self.camera_enabled and self._frame and time.monotonic() - self._frame_t < 5:
+        if (image and self.cfg["vision"] and self.vision_ok and self.camera_enabled and self._frame
+                and time.monotonic() - self._frame_t < 5):
             b64 = base64.b64encode(self._frame).decode("ascii")
             content = [{"type": "text", "text": user_text},
                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]
@@ -544,6 +743,14 @@ class PipelineBrain(Brain):
         speaker = asyncio.create_task(self._speak_sentences(sentences, t_start, turn))
         rounds: list[str] = []
         messages = list(messages)
+
+        def say(text: str) -> None:
+            if turn.own and not turn.queued and is_pass(text):
+                turn.passed = True  # nothing of this reply is spoken
+            if not turn.passed and (cleaned := clean_for_speech(text)):
+                turn.queued = True
+                sentences.put_nowait(cleaned)
+
         max_rounds = int(self.cfg["max_tool_rounds"])
         try:
             for n in range(max_rounds + 1):
@@ -556,10 +763,8 @@ class PipelineBrain(Brain):
                     buf += delta
                     while (cut := split_sentence(buf)) is not None:
                         sentence, buf = cut
-                        if clean_for_speech(sentence):
-                            sentences.put_nowait(clean_for_speech(sentence))
-                if clean_for_speech(buf):
-                    sentences.put_nowait(clean_for_speech(buf))  # e.g. "Let me look that up." before a tool runs
+                        say(sentence)
+                say(buf)  # e.g. "Let me look that up." before a tool runs
                 rounds.append("".join(said))
                 if not calls or tools is None:  # (a tool call in the no-tools round is ignored)
                     turn.final_text = clean_for_speech("".join(said))
@@ -570,7 +775,7 @@ class PipelineBrain(Brain):
                 messages.append(step)
                 turn.steps.append(step)
                 for c in calls:
-                    result = await self.toolbox.run(c["name"], c["arguments"])
+                    result = await self.toolbox.run(c["name"], c["arguments"], own_turn=turn.own)
                     messages.append({"role": "tool", "tool_call_id": c["id"], "content": result})
                     keep = int(self.cfg["history_tool_chars"])
                     short = result if len(result) <= keep else result[:keep] + " …[cut]"
@@ -617,21 +822,23 @@ class PipelineBrain(Brain):
                         if not captioned:
                             self._caption(sentence, first, t_start, turn)
                             captioned, first = True, False
-                        self._emit_audio(piece, rate)
+                        self._emit_audio(piece, rate, turn)
                 if pending.size:
                     if not captioned:
                         self._caption(sentence, first, t_start, turn)
                         first = False
-                    self._emit_audio(pending, rate)
+                    self._emit_audio(pending, rate, turn)
 
     def _caption(self, sentence: str, first: bool, t_start: float, turn: _Turn) -> None:
         if first:
             log.info("first spoken audio %.0f ms after the transcript", (time.monotonic() - t_start) * 1000)
         turn.spoke = True
         turn.spoken_text += (" " if turn.spoken_text else "") + sentence
+        turn.sentences.append([sentence, 0.0])
         self.emit(BrainEvent("text", text=(" " if not first else "") + sentence))
 
-    def _emit_audio(self, audio: np.ndarray, rate: int) -> None:
+    def _emit_audio(self, audio: np.ndarray, rate: int, turn: _Turn) -> None:
+        turn.sentences[-1][1] += audio.size / rate
         if rate != OUT_RATE:
             audio = resample_whole(audio, rate, OUT_RATE)
         self.emit(BrainEvent("audio", audio=audio.astype(np.float32)))

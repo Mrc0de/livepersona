@@ -493,6 +493,8 @@ class Session:
                 # The brain and the face's listening track hear only your speech: breathing, rustling and
                 # room noise between your words become silence, so they don't count as you still talking.
                 mic = mic * speech_mask
+            self.brain.muted = self.muted
+            self.brain.unplayed_s = self.speech.size / OUT_RATE
             self.brain.feed_audio(mic)
 
             sp24, had_speech = self._next_speech()
@@ -563,7 +565,7 @@ class Session:
             if not self.persona_speaking:
                 self.persona_speaking = True
                 self.turn_text = ""
-                if self.awaiting_reply and not self.vad.active and self.last_voice_end:
+                if self.awaiting_reply and not self.vad.active and self.last_voice_end and not self.brain.own_turn:
                     ms = (time.monotonic() - self.last_voice_end) * 1000
                     self.reply_brain_ms.append(ms)
                     self._reply_mark = self.last_voice_end
@@ -580,6 +582,14 @@ class Session:
             self.ignore_brain_audio_until = 0.0  # the brain confirmed it is listening
             self.turn_text = ""
             self._on_brain_listen()
+        elif ev.kind == "interrupt":
+            if self.persona_speaking or self.caption_open or self.speech.size or self.speech_playing:
+                self.persona_speaking = False
+                self.turn_text = ""
+                if self.caption_open:
+                    self.caption_open = False
+                    self.send_json({"type": "caption", "text": "", "final": True})
+                self._barge_in()
         elif ev.kind == "status":
             if ev.state == "rollover":
                 # A fresh brain session is fast again (short memory): drop any extra hold built up

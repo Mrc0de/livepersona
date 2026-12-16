@@ -24,7 +24,8 @@ def _brain(fake: FakeOpenAI, memory_file, searched: list | None = None, **pipeli
     s = Settings(token="t", brain="pipeline", llm_base_url=fake.base, stt_base_url=fake.base,
                  tts_base_url=fake.base, memory_file=str(memory_file))
     brain = PipelineBrain(s, Persona(name="Elena", system_prompt="You are Elena.",
-                                     pipeline={"turn_silence_ms": 400, **pipeline}))
+                                     pipeline={"turn_silence_ms": 400, "greeting": False, "max_extra_turns": 0,
+                                               "idle_after_s": 0, **pipeline}))
 
     def search(query: str, n: int) -> list[dict]:
         if searched is not None:

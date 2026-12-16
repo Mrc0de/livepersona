@@ -33,6 +33,8 @@ the assistant's audio and video in sync. All AI runs on one GPU server (a rented
     Kokoro (text-to-speech). Slower to answer, but as smart as the model you point it at.
 - **Interruptible:** talk over it and it stops. Breathing, rustling and background noise near the mic
   don't count as talking: only voiced speech does.
+- **Takes part in the conversation** (pipeline): it says hello when the call connects, goes on when it has more
+  to say, and breaks a long silence. Tell it to stay quiet and it will.
 - **Vision:** it sees your camera (both brains).
 - **Memory** (pipeline): it keeps notes about you and a summary of each call in one JSON file.
 - **Agent tools** (pipeline): web search (DuckDuckGo, no key), reading web pages, its own folder for
@@ -166,7 +168,7 @@ The persona lives in [`server/persona.yaml`](server/persona.yaml), re-read at th
 - `avatar`: a bundled AVTR-1 avatar (`elena`, `maria`, `marcus`, …) or your own **1280×720**, near-frontal
   portrait PNG; transparent PNGs are placed on `background`. Changing it needs `pod/restart-conductor.sh`.
 - `face`: how animated the face is while talking and listening.
-- `brain` (MiniCPM-o) and `pipeline` (voice, pause length, vision, tools, timezone, …).
+- `brain` (MiniCPM-o) and `pipeline` (voice, pause length, speaking up, vision, tools, timezone, …).
 
 Only use portraits and voices you have the right to use, and don't use this to impersonate real people.
 

@@ -55,6 +55,15 @@ your voice ─▶ energy VAD ─▶ end of turn (a pause) ─▶ speech-to-text 
 
 - **Turn-taking:** a voice-activity detector; a pause of `turn_silence_ms` ends your turn. If you keep talking
   while it's still thinking, it waits and answers the whole thing. If you talk over it, it stops.
+- **Speaking up:** the assistant also starts turns by itself: a greeting when the call goes live, going on after a
+  reply when you stay silent, and breaking a long silence. The Conductor keeps the time and sends the LLM a
+  `[Call note: …]` in place of your words; except for the greeting, the LLM can decline by answering `[quiet]`.
+  It never goes on past its own question or an open permission request, and stays silent while you're muted. The
+  `stay_quiet` tool switches this off for the call. In these turns, tools that change anything are refused, even
+  with a standing permission.
+- **Interruptions while playing:** a reply is generated faster than it is spoken. Talking over it stops what is
+  still queued, and the conversation records only the part you heard. A short "mm-hm" doesn't stop it; a short
+  "stop" or "wait" does.
 - **Speech:** the speech server (`server/speech_server/`, faster-whisper and Kokoro in its own environment)
   exposes OpenAI-compatible `/v1/audio/transcriptions` and `/v1/audio/speech`. Any compatible service works.
 - **LLM:** any OpenAI-compatible `/v1/chat/completions` endpoint, streamed. Each sentence is spoken as soon as

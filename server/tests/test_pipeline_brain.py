@@ -48,9 +48,11 @@ def fake():
 
 def _brain(fake: FakeOpenAI, **pipeline) -> PipelineBrain:
     s = Settings(token="t", brain="pipeline", llm_base_url=fake.base, stt_base_url=fake.base, tts_base_url=fake.base)
-    # Memory and tools off unless a test turns them on (test_pipeline_memory.py covers them).
+    # Memory, tools and speaking up off unless a test turns them on (covered in test_pipeline_memory.py,
+    # test_agent_tools.py and test_speaking_up.py).
     persona = Persona(system_prompt="You are Elena.",
-                      pipeline={"turn_silence_ms": 400, "memory": False, "tools": [], **pipeline})
+                      pipeline={"turn_silence_ms": 400, "memory": False, "tools": [], "greeting": False,
+                                "max_extra_turns": 0, "idle_after_s": 0, **pipeline})
     return PipelineBrain(s, persona)
 
 
@@ -237,7 +239,7 @@ def test_unreachable_llm_is_a_clear_error():
     asyncio.run(main())
 
 
-def test_end_to_end_call_through_the_conductor(fake):
+def test_end_to_end_call_through_the_conductor(fake, tmp_path):
     """Real Conductor + mock face in pipeline mode: speak -> captions + lip-synced A/V come back."""
     import json
     import socket
@@ -255,7 +257,9 @@ def test_end_to_end_call_through_the_conductor(fake):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings(token="t", port=port, brain="pipeline", face="mock", llm_base_url=fake.base,
+    persona = tmp_path / "persona.yaml"
+    persona.write_text("pipeline: {greeting: false, max_extra_turns: 0, idle_after_s: 0}\n", "utf-8")
+    settings = Settings(token="t", port=port, brain="pipeline", face="mock", persona_path=persona, llm_base_url=fake.base,
                         stt_base_url=fake.base, tts_base_url=fake.base)
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
