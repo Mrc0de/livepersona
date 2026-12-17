@@ -91,15 +91,23 @@ def test_avtr1_engine_uses_configured_background(tmp_path, monkeypatch):
     assert tuple(cv2.imread(str(out))[0, 0]) == (255, 255, 255)
 
 
-def test_missing_portrait_falls_back_to_the_bundled_avatar(tmp_path, caplog):
-    from conductor.config import load_persona
+def test_missing_portrait_falls_back_to_the_default_face(tmp_path, caplog, monkeypatch):
+    from conductor import config
+    from conductor.config import DEFAULT_PORTRAIT, load_persona
+
+    face = cv2.imread(str(DEFAULT_PORTRAIT), cv2.IMREAD_UNCHANGED)
+    assert face.shape == (720, 1280, 3)  # the size AVTR-1 renders, no alpha channel
 
     persona = tmp_path / "persona.yaml"
     persona.write_text("avatar: face.png\n", "utf-8")
     with caplog.at_level("WARNING"):
-        assert load_persona(persona).avatar == "elena"
+        assert load_persona(persona).avatar == str(DEFAULT_PORTRAIT)
     assert "not found" in caplog.text
     (tmp_path / "face.png").write_bytes(b"png")
     assert load_persona(persona).avatar == str((tmp_path / "face.png").resolve())
     persona.write_text("avatar: marcus\n", "utf-8")
     assert load_persona(persona).avatar == "marcus"
+
+    monkeypatch.setattr(config, "DEFAULT_PORTRAIT", tmp_path / "gone.png")
+    persona.write_text("avatar: nope.png\n", "utf-8")
+    assert load_persona(persona).avatar == "elena"

@@ -11,7 +11,8 @@ import yaml
 
 log = logging.getLogger(__name__)
 SERVER_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_AVATAR = "elena"  # bundled with AVTR-1; used when the persona's portrait file doesn't exist
+DEFAULT_PORTRAIT = SERVER_DIR / "faces" / "xev.png"  # used when the persona's portrait file doesn't exist
+DEFAULT_AVATAR = "elena"  # bundled with AVTR-1; the last resort if that portrait is missing too
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are Xev, talking with someone on a live video call. You can hear them, and you can see them through their camera. When a call connects you're the one picking up, so say hello first.\n"
@@ -28,8 +29,8 @@ DEFAULT_SYSTEM_PROMPT = (
 @dataclass
 class Persona:
     name: str = "Xev"
-    # AVTR-1 bundled avatar id (e.g. "elena") or a path to a portrait PNG.
-    avatar: str = DEFAULT_AVATAR
+    # A path to a portrait PNG, or an AVTR-1 bundled avatar id (e.g. "elena").
+    avatar: str = str(DEFAULT_PORTRAIT)
     # Path to a WAV to clone the voice from; None = MiniCPM-o default voice.
     voice_ref: str | None = None
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
@@ -105,8 +106,9 @@ def load_persona(path: Path) -> Persona:
     if persona.avatar.lower().endswith(".png") and not os.path.isabs(persona.avatar):
         persona.avatar = str((base / persona.avatar).resolve())
     if persona.avatar.lower().endswith(".png") and not os.path.isfile(persona.avatar):
-        log.warning("portrait %s not found; using the bundled avatar %r", persona.avatar, DEFAULT_AVATAR)
-        persona.avatar = DEFAULT_AVATAR
+        fallback = str(DEFAULT_PORTRAIT) if DEFAULT_PORTRAIT.is_file() else DEFAULT_AVATAR
+        log.warning("portrait %s not found; using the default face %s", persona.avatar, fallback)
+        persona.avatar = fallback
     return persona
 
 

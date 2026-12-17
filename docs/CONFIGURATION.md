@@ -78,7 +78,7 @@ and the Conductor log) show `mic_speech_s` and `mic_ignored_noise_s`, to help tu
 
 ```yaml
 name: Xev                 # the persona's name (shown in the app)
-avatar: /workspace/face.png  # a 1280x720 portrait PNG (if missing: the bundled "elena"), or a bundled avatar id
+avatar: /workspace/face.png  # a 1280x720 portrait PNG (if missing: server/faces/xev.png), or an AVTR-1 avatar id
 background: null          # AVTR-1 background id; null = plain white
 voice_ref: /path/to.wav   # MiniCPM-o: a clean 10-20 s WAV of the voice to clone
 system_prompt: |
